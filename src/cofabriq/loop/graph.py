@@ -39,7 +39,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 import psycopg
 from langchain_core.runnables import RunnableConfig
@@ -51,6 +51,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, field_validator
 
 from cofabriq import tracing
@@ -80,13 +81,20 @@ from cofabriq.loop.run import (
     Status,
     build_stage,
     collect_evidence,
+    freeze,
     pack,
     start_stage,
     test_stage,
     testing_note,
 )
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import diff, remove_worktree, reset
+from cofabriq.loop.worktree import (
+    commit_layer,
+    diff,
+    remove_worktree,
+    reset,
+    reset_hard,
+)
 from cofabriq.targets import repo_slug
 from cofabriq.untrusted import fenced
 
@@ -125,6 +133,7 @@ class FlowState(BaseModel):
     spent_usd: float = 0.0  # all agents so far: a resumed run keeps its budget
     record: str = ""  # the finished run's file in data/runs (the viewer's Runs)
     result: LoopResult | None = None  # the loop's, before the review gate
+    built: str = ""  # the build's change, committed: where the review starts
     gated: gate_mod.Gated | None = None
     trace: str = ""  # the first trace's `traceparent`: each resume links to it
     earlier: str = ""  # why the last attempt on this issue ended (refine reads it)
@@ -224,6 +233,37 @@ class Deps:
         name = f"{self.prefix}{repo_slug(issue.repo)}-{issue.key}"
         return self.work_dir / name
 
+    def ledger(self, issue: Issue) -> Path:
+        """What the run has spent, written per agent call (`Guard.track`)."""
+        tree = self.worktree(issue)
+        return tree.with_name(f"{tree.name}.spent.json")
+
+
+class _Unused:
+    """An agent or a sandbox for a graph that only reads checkpoints."""
+
+    def __call__(self, *args: object, **kwargs: object) -> NoReturn:
+        raise RuntimeError("a graph that reads checkpoints runs no node")
+
+
+def read_only_deps() -> Deps:
+    """Deps for reading a flow's state: the graph's shape is all
+    `get_state` needs, so no target file, agent or sandbox is set up (a
+    flow of a target that isn't set up any more still shows)."""
+    unused, here = _Unused(), Path()
+    rules = LoopRules(image="-", install="-", repro_dir="-", repro="-", checks=[])
+    return Deps(
+        clone=here,
+        work_dir=here,
+        rules=rules,
+        reader=unused,
+        editor=unused,
+        sandbox=unused,
+        targets_dir=here,
+        runs_dir=here,
+        lessons_dir=here,
+    )
+
 
 def build_graph(deps: Deps) -> StateGraph[FlowState]:
     def stopped(
@@ -235,7 +275,8 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
     ) -> dict[str, object]:
         """An early end after setup, packed as `run_loop` packs it, so it
         is recorded too."""
-        result = pack(p, deps.worktree(s.issue), status, [])
+        spec = s.refined.spec if s.refined else None
+        result = pack(p, deps.worktree(s.issue), status, [], spec)
         return {"progress": p, "stage": stage, "note": note, "result": result}
 
     def refine(s: FlowState) -> dict[str, object]:
@@ -295,8 +336,9 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
         assert s.refined is not None and s.progress is not None
         p = s.progress.model_copy(deep=True)
         context: tuple[str, ...] = ()
+        if not p.planted:  # a rejected test goes (the agent sees it), and a
+            reset(deps.worktree(s.issue))  # writer cut off mid-way leaves nothing
         if s.rejected_why or s.rejected_test:  # a round after the test gate
-            reset(deps.worktree(s.issue))  # the rejected test goes; the agent sees it
             context = (
                 REWRITE,
                 fenced("rejected_test", s.rejected_test),
@@ -332,8 +374,8 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
             interrupt({"gate": "test", "diff": test, "red": red, "retests_left": left})
         )
         tracing.answered(a.approve)
-        if a.approve:
-            return {}
+        if a.approve:  # committed: the build reads the test from there
+            return {"progress": freeze(s.progress, deps.worktree(s.issue))}
         log_rejection(deps.lessons_dir, s.issue, s.route, "test", a.reason)
         if a.again and left > 0:  # the plan stands: another test, with the reason
             return {
@@ -359,15 +401,18 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
             )
         except Halted:
             p = s.progress.model_copy(update={"red": None})
-            return {"stage": "built", "result": pack(p, worktree, "halted", [])}
+            halted = pack(p, worktree, "halted", [], s.refined.spec)
+            return {"stage": "built", "result": halted}
         status: Status = "green" if attempts[-1].green else "escalated"
-        return {
-            "stage": "built",
-            "result": pack(s.progress, worktree, status, attempts),
-        }
+        result = pack(s.progress, worktree, status, attempts, s.refined.spec)
+        commit_layer(worktree, "the change")
+        built = refine_mod.head(worktree)
+        return {"stage": "built", "result": result, "built": built}
 
     def review(s: FlowState) -> dict[str, object]:
         assert s.refined is not None and s.result is not None
+        if s.built:  # a review cut off before leaves proofs and edits
+            reset_hard(deps.worktree(s.issue), s.built)
         try:
             gated = gate_mod.review_gate(
                 spec=s.refined.spec,
@@ -441,6 +486,7 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
     def finish(s: FlowState) -> dict[str, object]:
         if not deps.keep:
             remove_worktree(deps.clone, deps.worktree(s.issue))
+        deps.ledger(s.issue).unlink(missing_ok=True)  # the state keeps the total
         return {}
 
     def go_on(s: FlowState) -> str:
@@ -487,6 +533,11 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
         kept for the viewer."""
 
         def run(s: FlowState) -> dict[str, object]:
+            if deps.guard is not None:  # spent before a cut-off counts
+                ledger = deps.ledger(s.issue)
+                if name == "refine" and not s.trace:  # a new run: not an old one's
+                    ledger.unlink(missing_ok=True)
+                deps.guard.track(ledger)
             code = work.get(name, node)
             span_of = tracing.span(
                 f"node {name}", expected=(GraphInterrupt,), code=code
@@ -638,6 +689,22 @@ def _no_start(repo: str, key: str) -> Issue:
     raise Refused("this server starts no flows")
 
 
+@contextmanager
+def lease(dsn: str, thread: str) -> Generator[None]:
+    """One process at a time works a flow (the browser's Approve and a
+    `flow resume` in a terminal would else build in one worktree, each
+    with its own budget): a Postgres advisory lock on the thread, held for
+    the block, freed when its connection closes, a killed process's too.
+    Refused when another process holds it."""
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        got = conn.execute(
+            "SELECT pg_try_advisory_lock(hashtext(%s))", (thread,)
+        ).fetchone()
+        if got is None or not got[0]:
+            raise Refused(f"{thread} is being worked on by another process")
+        yield
+
+
 class FlowRunner:
     """Starts a flow and answers its gates from the browser. The work runs
     in a background thread (refine takes seconds, setup to review minutes),
@@ -650,6 +717,10 @@ class FlowRunner:
         self.dsn = dsn
         self.deps_for = deps_for
         self.prepare = prepare
+        # the read path (the page polls every few seconds): one pool, the
+        # tables made once, a graph that only reads (`read_only_deps`)
+        self._pool: ConnectionPool[psycopg.Connection[DictRow]] | None = None
+        self._reader: CompiledStateGraph[FlowState] | None = None
         self._running: set[str] = set()
         self._errors: dict[str, str] = {}
         # started, no checkpoint yet: the flow page shows it from the start
@@ -659,21 +730,51 @@ class FlowRunner:
         self._traces: dict[str, str] = {}
         self._lock = threading.Lock()
 
+    def _read(
+        self,
+    ) -> tuple[
+        ConnectionPool[psycopg.Connection[DictRow]], CompiledStateGraph[FlowState]
+    ]:
+        """The pool and the reading graph, made on first use."""
+        with self._lock:
+            if self._pool is None or self._reader is None:
+                pool = ConnectionPool(
+                    self.dsn,
+                    connection_class=psycopg.Connection[DictRow],
+                    kwargs={
+                        "autocommit": True,
+                        "prepare_threshold": 0,
+                        "row_factory": dict_row,
+                    },
+                    min_size=1,
+                    max_size=4,
+                    open=True,
+                )
+                serde = JsonPlusSerializer(allowed_msgpack_modules=ALLOWED)
+                saver = PostgresSaver(pool, serde=serde)  # pyright: ignore[reportArgumentType]
+                saver.setup()
+                graph = build_graph(read_only_deps())
+                self._reader = graph.compile(checkpointer=saver)
+                self._pool = pool
+            return self._pool, self._reader
+
     def threads(self) -> list[str]:
-        with checkpoints(self.dsn) as saver:
-            seen = (
-                c.config.get("configurable", {}).get("thread_id")
-                for c in saver.list(None)
-            )
-            # only cofabriq's own threads (`owner/name#n`); others are skipped
-            stored = [str(t) for t in seen if t and _THREAD.match(str(t))]
+        """Every flow's thread: the names only, not one checkpoint read."""
+        pool, _ = self._read()
+        with pool.connection() as conn:
+            rows = conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
+        seen = (str(r["thread_id"]) for r in rows)
+        # only cofabriq's own threads (`owner/name#n`); others are skipped
+        stored = sorted(t for t in seen if _THREAD.match(t))
         with self._lock:
             return list(dict.fromkeys([*self._starting, *stored]))
 
     def status(self, thread: str) -> FlowStatus | None:
-        repo = thread.split("#", 1)[0]
-        with compiled(self.deps_for(repo, 0.0), self.dsn) as graph:
-            found = read_status(graph, thread)
+        """Where a flow stands, read without the target's set-up: one that
+        isn't (an own repo not proven any more) still shows, and can't take
+        the others' list down with it."""
+        _, reader = self._read()
+        found = read_status(reader, thread)
         with self._lock:
             if found is None:
                 state = self._starting.get(thread)
@@ -716,9 +817,15 @@ class FlowRunner:
             earlier = current.state.lesson if current is not None else ""
             state = FlowState(issue=issue, route=route, earlier=earlier)
             self._starting[thread] = state
-        if current is not None:  # claimed above: no other start can race this
-            with checkpoints(self.dsn) as saver:
-                saver.delete_thread(thread)
+        if current is not None:  # claimed above: no other start here races this
+            try:  # nor another process: a terminal's `flow resume`
+                with lease(self.dsn, thread), checkpoints(self.dsn) as saver:
+                    saver.delete_thread(thread)
+            except Refused:
+                with self._lock:
+                    self._running.discard(thread)
+                    self._starting.pop(thread, None)
+                raise
         worker = threading.Thread(
             target=self._work, args=(thread, state, 0.0), daemon=True
         )
@@ -753,7 +860,10 @@ class FlowRunner:
                     self._traces[thread] = traceparent
 
         try:
-            with compiled(self.deps_for(repo, spent), self.dsn) as graph:
+            with (
+                lease(self.dsn, thread),
+                compiled(self.deps_for(repo, spent), self.dsn) as graph,
+            ):
                 invoke(graph, given, thread, on_trace=keep)
         except Exception as exc:  # shown on the page; the checkpoint stays
             with self._lock:

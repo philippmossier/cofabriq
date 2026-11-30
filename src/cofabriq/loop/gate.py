@@ -20,7 +20,9 @@ defect, 3 runs of 3). Nits never are.
       -> unproven: shown at the top of the PR body, doesn't block
 
     approved   no blocker, the reviewer approves (its concerns stay notes)
-    unproven   the reviewer is not happy, but proved nothing: a PR, flagged
+    unproven   the reviewer is not happy, but proved nothing; or the stop or
+               the budget cut the gate short (the last green change goes
+               back, `error` says so): a PR, flagged
     blocked    a proven claim is left after MAX_ROUNDS reviews, or the
                fix for it failed: no PR, a human takes over
 
@@ -35,8 +37,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from cofabriq.loop.engine import Agent, AgentError, AgentRun
-from cofabriq.loop.refine import Spec
+from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
+from cofabriq.loop.refine import Spec, head
 from cofabriq.loop.review import Finding, Review, review
 from cofabriq.loop.run import (
     MAX_ATTEMPTS,
@@ -53,10 +55,19 @@ from cofabriq.loop.run import (
 )
 from cofabriq.loop.sandbox import Sandbox
 from cofabriq.loop.sentinel import Checker
-from cofabriq.loop.worktree import changed_since, commit_layer, diff, reset
+from cofabriq.loop.worktree import (
+    changed_paths,
+    changed_since,
+    commit_layer,
+    diff,
+    reset,
+)
 from cofabriq.untrusted import fenced, quote_in
 
 MAX_ROUNDS = 2  # reviews: the first, and one after fixing proven claims
+# claims a round pays proofs for, blockers first: a reviewer that lists ten
+# concerns would else spend the run's budget on proof writers
+MAX_CLAIMS = 3
 
 type GateStatus = Literal["approved", "unproven", "blocked"]
 
@@ -254,10 +265,12 @@ def _current(result: LoopResult, worktree: Path, repro: list[str]) -> LoopResult
 
 
 def to_prove(rv: Review) -> list[Finding]:
-    """The findings a proof test is tried for: every blocker, and the
-    concerns when the reviewer asks for changes."""
+    """The findings a proof test is tried for: the blockers, and the
+    concerns when the reviewer asks for changes; MAX_CLAIMS, blockers
+    first."""
     kinds = {"blocker"} if rv.approved else {"blocker", "concern"}
-    return [f for f in rv.reviewed.findings if f.severity in kinds]
+    claims = [f for f in rv.reviewed.findings if f.severity in kinds]
+    return sorted(claims, key=lambda f: f.severity != "blocker")[:MAX_CLAIMS]
 
 
 def review_gate(
@@ -307,54 +320,67 @@ def _review_gate(
     planted = result.repro if result.planted else []
     repro = list(result.repro)
     current = result
+    green = result  # the last green change: what a halt hands back
     rounds: list[Round] = []
-    commit_layer(worktree, "the change")
-    for n in range(1, MAX_ROUNDS + 1):
-        try:
-            rv = review(
-                spec=spec, rules=rules, result=current, worktree=worktree, agent=reader
-            )
-        except AgentError as exc:
-            error = str(exc)
-            return Gated(status="unproven", result=current, rounds=rounds, error=error)
-        claims = to_prove(rv)
-        proofs = [
-            prove(
-                finding=b,
+    if changed_paths(worktree):  # a flow's build committed it already
+        commit_layer(worktree, "the change")
+    try:
+        for n in range(1, MAX_ROUNDS + 1):
+            try:
+                rv = review(
+                    spec=spec,
+                    rules=rules,
+                    result=current,
+                    worktree=worktree,
+                    agent=reader,
+                )
+            except AgentError as exc:
+                error = str(exc)
+                return Gated(
+                    status="unproven", result=current, rounds=rounds, error=error
+                )
+            proofs = [
+                prove(
+                    finding=b,
+                    spec=spec,
+                    rules=rules,
+                    worktree=worktree,
+                    agent=editor,
+                    sandbox=sandbox,
+                )
+                for b in to_prove(rv)
+            ]
+            proven = [p for p in proofs if p.proven]
+            if not proven:
+                rounds.append(Round(review=rv, proofs=proofs, attempts=[]))
+                status: GateStatus = "approved" if rv.approved else "unproven"
+                return Gated(status=status, result=current, rounds=rounds)
+            if n == MAX_ROUNDS:
+                rounds.append(Round(review=rv, proofs=proofs, attempts=[]))
+                break
+            tests = [t for p in proven for t in p.tests]
+            repro = list(dict.fromkeys([*repro, *tests]))
+            findings = "\n".join(f"- {finding_text(p.finding)}" for p in proven)
+            attempts = fix(
                 spec=spec,
                 rules=rules,
                 worktree=worktree,
                 agent=editor,
                 sandbox=sandbox,
+                repro=repro,
+                planted=planted,
+                failed=[p.red for p in proven if p.red is not None],
+                instructions=AGAIN,
+                context=(fenced("findings", findings),),
+                frozen=head(worktree),  # the proofs, committed
             )
-            for b in claims
-        ]
-        proven = [p for p in proofs if p.proven]
-        if not proven:
-            rounds.append(Round(review=rv, proofs=proofs, attempts=[]))
-            status: GateStatus = "approved" if rv.approved else "unproven"
-            return Gated(status=status, result=current, rounds=rounds)
-        if n == MAX_ROUNDS:
-            rounds.append(Round(review=rv, proofs=proofs, attempts=[]))
-            break
-        tests = [t for p in proven for t in p.tests]
-        repro = list(dict.fromkeys([*repro, *tests]))
-        findings = "\n".join(f"- {finding_text(p.finding)}" for p in proven)
-        attempts = fix(
-            spec=spec,
-            rules=rules,
-            worktree=worktree,
-            agent=editor,
-            sandbox=sandbox,
-            repro=repro,
-            planted=planted,
-            failed=[p.red for p in proven if p.red is not None],
-            instructions=AGAIN,
-            context=(fenced("findings", findings),),
-        )
-        rounds.append(Round(review=rv, proofs=proofs, attempts=attempts))
-        current = _current(result, worktree, repro)
-        if not attempts[-1].green:
-            break
-        commit_layer(worktree, f"fix round {n}")
+            rounds.append(Round(review=rv, proofs=proofs, attempts=attempts))
+            current = _current(result, worktree, repro)
+            if not attempts[-1].green:
+                break
+            green = current
+            commit_layer(worktree, f"fix round {n}")
+    except Halted as exc:  # the stop, or the budget spent: not a verdict
+        error = f"halted: {exc}"
+        return Gated(status="unproven", result=green, rounds=rounds, error=error)
     return Gated(status="blocked", result=current, rounds=rounds)

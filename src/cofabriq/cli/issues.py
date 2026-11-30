@@ -9,8 +9,6 @@ from rich.console import Console
 from cofabriq.cli.common import (
     app,
     embedder,
-    github,
-    github_access,
     neo4j_driver,
     openai_key,
     target_repo,
@@ -27,6 +25,7 @@ from cofabriq.issues.fetch import fetch_created, fetch_issues, fetch_open, load_
 from cofabriq.issues.model import parse_key
 from cofabriq.loop import onboard as onboard_mod
 from cofabriq.map import impact as impact_mod
+from cofabriq.service import github, github_access
 from cofabriq.steps import Steps
 
 

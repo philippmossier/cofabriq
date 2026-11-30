@@ -26,16 +26,25 @@ from pathlib import Path
 from typing import Any
 
 import tomli_w
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from cofabriq.files import stamp, write_atomic
 from cofabriq.git import git, try_git
 from cofabriq.issues.model import check_repo
 from cofabriq.loop.engine import Agent, AgentRun
+from cofabriq.loop.pr import RiskRules
 from cofabriq.loop.refine import CloneFrom, clone_from
 from cofabriq.loop.run import Check, CheckResult, LoopRules, Suite, install
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import add_worktree, remove_worktree, reset_hard
+from cofabriq.loop.sentinel import Sentinel
+from cofabriq.loop.worktree import (
+    add_worktree,
+    remove_in,
+    remove_worktree,
+    reset_hard,
+    write_in,
+)
+from cofabriq.map.components import ComponentRules
 from cofabriq.targets import OWN, own_target, repo_slug, target_file
 from cofabriq.untrusted import fenced, quote_in
 
@@ -388,8 +397,36 @@ def save_proposal(targets_dir: Path, proposed: Proposed, source: CloneFrom) -> P
     return out
 
 
-# the tables an own target file may have (each read by its own module)
-TABLES = frozenset({"clone", "loop", "risk", "sentinel", "map", "components"})
+# the tables an own target file may have, each checked with the model its
+# module reads it with: a bad `[risk]` used to pass `repo check` and fail in
+# `record`, after a paid run
+MODELS: dict[str, TypeAdapter[Any]] = {
+    "clone": TypeAdapter(CloneFrom),
+    "loop": TypeAdapter(LoopRules),
+    "risk": TypeAdapter(RiskRules),
+    "sentinel": TypeAdapter(Sentinel),
+    "map": TypeAdapter(ComponentRules),
+    "components": TypeAdapter(dict[str, str]),
+}
+TABLES = frozenset(MODELS)
+
+
+def table_errors(data: dict[str, Any]) -> list[str]:
+    """What is wrong in the loop's tables of a target file (others, a
+    shipped file's eval tables, are their own modules' business), each
+    with its place: `risk.high: Input should be a valid list`."""
+    where: list[str] = []
+    for table, raw in data.items():
+        if table not in MODELS:
+            continue
+        try:
+            MODELS[table].validate_python(raw)
+        except ValidationError as exc:
+            where += [
+                f"{'.'.join(str(p) for p in (table, *e['loc']))}: {e['msg']}"
+                for e in exc.errors()
+            ]
+    return where
 
 
 def parse_target(text: str, repo: str) -> LoopRules:
@@ -405,14 +442,10 @@ def parse_target(text: str, repo: str) -> LoopRules:
         raise ValueError(f"unknown table: {', '.join(unknown)}")
     if "loop" not in data:
         raise ValueError("no [loop] table")
-    try:
-        rules = LoopRules.model_validate(data["loop"])
-        source = CloneFrom.model_validate(data["clone"]) if "clone" in data else None
-    except ValidationError as exc:
-        where = [
-            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
-        ]
-        raise ValueError("; ".join(where)) from exc
+    if where := table_errors(data):
+        raise ValueError("; ".join(where))
+    rules = LoopRules.model_validate(data["loop"])
+    source = CloneFrom.model_validate(data["clone"]) if "clone" in data else None
     if source is not None:
         found = clone_source(source.path)
         if identity(found.path) != check_repo(repo):
@@ -542,15 +575,14 @@ def _canary(suite: Suite, worktree: Path, commit: str, sandbox: Sandbox) -> Cana
         why = f"no canary ending in {suite.suffix!r} in [[loop.suites]] {suite.name}"
         return Canary(suite=suite.name, red=False, green=False, output=why)
     rel = f"{suite.dir.rstrip('/')}/{name}"
-    path = worktree / rel
     cmd = f"{suite.cmd} {shlex.quote(rel)}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(fail, "utf-8")
+    write_in(worktree, rel, fail.encode())
     failed = sandbox(cmd, worktree, network=False)
-    path.write_text(ok, "utf-8")
+    remove_in(worktree, rel)  # the run may have left a link in its place
+    write_in(worktree, rel, ok.encode())
     passed = sandbox(cmd, worktree, network=False)
     reset_hard(worktree, commit)
-    path.unlink(missing_ok=True)  # in an ignored folder, the reset keeps it
+    remove_in(worktree, rel)  # in an ignored folder, the reset keeps it
     wrong = failed.output if failed.ok else passed.output if not passed.ok else ""
     return Canary(suite=suite.name, red=not failed.ok, green=passed.ok, output=wrong)
 

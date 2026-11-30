@@ -1,12 +1,22 @@
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 from fastapi.testclient import TestClient
 
-from cofabriq.loop.graph import FlowRunner, FlowState, FlowStatus, GateAnswer, Stage
+from cofabriq.loop.graph import (
+    FlowRunner,
+    FlowState,
+    FlowStatus,
+    GateAnswer,
+    Stage,
+    compiled,
+    invoke,
+)
 from cofabriq.loop.run import Progress
 from cofabriq.serve import _phase, build  # pyright: ignore[reportPrivateUsage]
+from cofabriq.service import NotConfigured
 from tests.builders import REPO, gated, issue, loop_result, refined
+from tests.fakes import EditingAgent, deps
 
 THREAD = f"{REPO}#3"
 UI = "http://127.0.0.1:8765"
@@ -49,6 +59,29 @@ def answer(c: TestClient, **headers: str) -> int:
     base = {"origin": UI, "authorization": "Bearer t0k"}
     url = f"/api/flows/{REPO}/3/answer"
     return c.post(url, json={"approve": True}, headers=base | headers).status_code
+
+
+def test_a_target_not_set_up_takes_no_page_down(tmp_path: Path, pg_dsn: str) -> None:
+    # a real runner: before, `status` built a target's deps on every poll,
+    # and one unproven own repo made GET /api/flows a 500 for all of them
+    with compiled(deps(tmp_path, EditingAgent(), []), pg_dsn) as graph:
+        invoke(graph, FlowState(issue=issue(3), route="bug"), THREAD)  # waits
+
+    def not_set_up(*_: object) -> NoReturn:
+        raise NotConfigured(f"{REPO}: not checked yet: uv run cofabriq repo check")
+
+    runner = FlowRunner(pg_dsn, not_set_up, prepare=not_set_up)
+    app = build(
+        tmp_path, tmp_path, tmp_path, None, port=8765, write_token="t0k", flows=runner
+    )
+    c = TestClient(app, base_url=UI)
+
+    (f,) = c.get("/api/flows").json()
+    assert (f["number"], f["waiting"]) == (3, "plan")
+    headers = {"origin": UI, "authorization": "Bearer t0k"}
+    url = f"/api/flows/{REPO}/4/start"
+    got = c.post(url, json={"route": "bug"}, headers=headers)
+    assert got.status_code == 503 and "repo check" in got.json()["detail"]
 
 
 def test_flows_are_listed_and_shown(tmp_path: Path) -> None:

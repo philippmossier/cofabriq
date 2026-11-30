@@ -1,7 +1,7 @@
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { type SpecSummary, useSpec, useSpecs } from "@/api/generated";
-import { List, Loading, Missing, Section } from "@/components/bits";
+import { Failed, List, Loading, Section } from "@/components/bits";
 import { SpecReview } from "@/components/spec-review";
 import { usd, when } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
@@ -34,9 +34,10 @@ function Readiness({ reasons }: { reasons: string[] | null | undefined }) {
 /** The specs `eval refine` stored (the Evals page's specs tab). */
 export function SpecsList() {
   const [route, setRoute] = useState<Route>("all");
-  const q = useSpecs({ query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const q = useSpecs();
   if (q.isPending) return <Loading what="specs" />;
-  const rows = (q.data ?? []).filter((s: SpecSummary) => route === "all" || s.route === route);
+  if (q.isError) return <Failed what="the specs" error={q.error} />;
+  const rows = q.data.filter((s: SpecSummary) => route === "all" || s.route === route);
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4">
@@ -99,10 +100,10 @@ export function SpecsList() {
 
 export function SpecPage() {
   const { file, key } = useParams({ from: "/specs/$file/$key" });
-  const q = useSpec(file, key, { query: { select: (r) => (r.status === 200 ? r.data : null) } });
+  const q = useSpec(file, key);
   if (q.isPending) return <Loading what="the spec" />;
+  if (q.isError) return <Failed what="spec" error={q.error} />;
   const s = q.data;
-  if (!s) return <Missing what="spec" />;
   return (
     <div className="space-y-6">
       <div className="space-y-1">

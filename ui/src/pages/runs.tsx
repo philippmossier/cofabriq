@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type RunSummary, type Step, useRun, useRuns } from "@/api/generated";
 import { EVAL_TABS, type EvalTab } from "@/lib/evals";
-import { Checks, CopyButton, List, Loading, Missing, Pre, Section, Status, Verdict } from "@/components/bits";
+import { Checks, CopyButton, Failed, List, Loading, Pre, Section, Status, Verdict } from "@/components/bits";
 import { DiffView } from "@/components/code";
 import { ResultCard } from "@/components/result-card";
 import { RunSteps } from "@/components/run-steps";
@@ -22,9 +22,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 /** Runs on issues: `cofabriq run` and the flows. The eval kinds are under
  * Evals. */
 export function RunsPage() {
-  const q = useRuns({ query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const q = useRuns();
   if (q.isPending) return <Loading what="runs" />;
-  const rows = (q.data ?? []).filter((r) => r.kind === "run");
+  if (q.isError) return <Failed what="the runs" error={q.error} />;
+  const rows = q.data.filter((r) => r.kind === "run");
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4">
@@ -44,9 +45,10 @@ export function EvalsPage() {
   const { tab } = useSearch({ from: "/evals" });
   const navigate = useNavigate({ from: "/evals" });
   const onTab = (t: EvalTab) => void navigate({ search: { tab: t } });
-  const q = useRuns({ query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const q = useRuns();
   if (q.isPending) return <Loading what="evals" />;
-  const rows = (q.data ?? []).filter((r) => r.kind === tab);
+  if (q.isError) return <Failed what="the evals" error={q.error} />;
+  const rows = q.data.filter((r) => r.kind === tab);
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4">
@@ -170,10 +172,10 @@ function Attempt({ step }: { step: Step }) {
 
 export function RunPage() {
   const { file, key } = useParams({ from: "/runs/$file/$key" });
-  const q = useRun(file, key, { query: { select: (r) => (r.status === 200 ? r.data : null) } });
+  const q = useRun(file, key);
   if (q.isPending) return <Loading what="the run" />;
+  if (q.isError) return <Failed what="run" error={q.error} />;
   const t = q.data;
-  if (!t) return <Missing what="run" />;
   const tests = t.steps.filter((s) => s.phase === "test");
   const builds = t.steps.filter((s) => s.phase === "build");
   return (

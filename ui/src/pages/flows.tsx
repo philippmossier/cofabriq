@@ -6,7 +6,7 @@ import { FlowResult } from "@/components/result-card";
 import { StartFlow } from "@/components/start-flow";
 import { failureLines } from "@/lib/failure";
 import { againRoute, endedWell, ticketLabel } from "@/lib/flows";
-import { Fold, Loading, Missing, Pre, Section } from "@/components/bits";
+import { Failed, Fold, Loading, Pre, Section } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -29,15 +29,11 @@ import { useWriteToken } from "@/lib/token";
 const POLL_MS = 3000;
 
 export function FlowsPage() {
-  const q = useFlowList({
-    query: {
-      select: (r) => (r.status === 200 ? r.data : []),
-      refetchInterval: POLL_MS,
-    },
-  });
+  const q = useFlowList({ query: { refetchInterval: POLL_MS } });
   if (q.isPending) return <Loading what="flows" />;
+  if (q.isError) return <Failed what="the flows" error={q.error} />;
   // yours first: a flow at a gate waits for nobody else
-  const rows = [...(q.data ?? [])].sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting));
+  const rows = [...q.data].sort((a, b) => Number(!!b.waiting) - Number(!!a.waiting));
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4">
@@ -119,19 +115,15 @@ export function FlowPage() {
   const { owner, name, ticket } = useParams({ from: "/flows/$owner/$name/$ticket" });
   const q = useFlow(owner, name, ticket, {
     query: {
-      select: (r) => (r.status === 200 ? r.data : null),
       // while it works, each second: a rejection ends it in under one
-      refetchInterval: (query) => {
-        const r = query.state.data;
-        return r?.status === 200 && r.data.running ? 1000 : POLL_MS;
-      },
+      refetchInterval: (query) => (query.state.data?.running ? 1000 : POLL_MS),
     },
   });
   const token = useWriteToken();
   const [sent, setSent] = useState<Sent>(null);
   if (q.isPending) return <Loading what="the flow" />;
+  if (q.isError) return <Failed what="flow" error={q.error} />;
   const f = q.data;
-  if (!f) return <Missing what="flow" />;
   const ended = !f.waiting && !f.running;
   // the header carries the spec's summary line
   const spec = f.problem ? <SpecReview s={f} facts={false} /> : null;

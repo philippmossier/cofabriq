@@ -3,6 +3,8 @@ lessons, the kill switch, and the API the viewer and the browser gate use."""
 
 import json as json_mod
 import typing
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,14 +16,12 @@ from fastapi import FastAPI
 from langgraph.graph.state import CompiledStateGraph
 from rich.console import Console
 
-from cofabriq import runsteps, tracing
+from cofabriq import runsteps, service, tracing
 from cofabriq.cli.common import (
     app,
     claude_code,
+    exits,
     flow_app,
-    github,
-    github_access,
-    loop_rules,
     write_token_for,
 )
 from cofabriq.cli.render import show_draft, show_gate, show_loop, show_spec, show_steps
@@ -30,12 +30,9 @@ from cofabriq.config import get_settings
 from cofabriq.eval import loop as loop_eval
 from cofabriq.eval.bugs import fix_path, load_bugs, planted_for, repro_path
 from cofabriq.files import stamp
-from cofabriq.issues import tickets as tickets_mod
 from cofabriq.issues import triage as triage_mod
-from cofabriq.issues.fetch import load_issue
 from cofabriq.issues.model import (
     Issue,
-    IssueRef,
     check_repo,
     key_label,
     parse_key,
@@ -57,9 +54,9 @@ from cofabriq.loop.engine import (
     stop_reason,
 )
 from cofabriq.loop.handoff import BRANCH_PREFIX
-from cofabriq.loop.sandbox import Podman
 from cofabriq.serve import build as build_api
 from cofabriq.serve_guard import new_token, write_token_file
+from cofabriq.service import github, github_access
 from cofabriq.steps import Steps
 from cofabriq.targets import PLAYGROUND, clone_dir, repo_slug
 
@@ -94,7 +91,7 @@ def refine(
             target, clone, targets_dir=settings.targets_dir
         )
         done(f"{clone} at {commit[:7]}")
-    issue = _refresh_issue(target, key, steps)
+    issue = service.refresh_issue(target, key, steps)
     if issue is None:
         typer.echo(f"{key_label(key)} is not stored for {target}", err=True)
         raise typer.Exit(code=1)
@@ -119,23 +116,6 @@ def refine(
         typer.echo(refined.model_dump_json(indent=2))
     else:
         show_spec(refined)
-
-
-def _refresh_issue(repo: str, key: str, steps: Steps) -> Issue | None:
-    """The stored issue, refreshed from GitHub first if there is a token; a
-    local ticket as stored (GitHub isn't asked)."""
-    settings = get_settings()
-    kind, number = parse_key(key)
-    if kind == "local":
-        return tickets_mod.load_ticket(settings.tickets_dir, repo, number)
-    source = github(repo)
-    if source is None:
-        steps.note("GitHub", "skipped: no GITHUB_TOKEN, local copy", ok=False)
-        return load_issue(settings.issues_dir, repo, number)
-    with steps.step("GitHub", f"checking #{number}") as done:
-        got = triage_mod.refresh_issue(source, settings.issues_dir, number)
-        done(triage_mod.fetched(number, got))
-    return got[0] if got is not None else load_issue(settings.issues_dir, repo, number)
 
 
 def _gate_answer(question: str) -> graph_mod.GateAnswer:
@@ -215,52 +195,17 @@ def _answer_key(
     return judge
 
 
-def _prepare_start(target: str, key: str, steps: Steps) -> Issue:
-    """What a run checks before anything is paid, the same for `run`, `flow
-    start` and the browser's Start: the issue fresh from GitHub (a local
-    ticket as stored), no open blocker, the clone at the default branch.
-    Refused says why not."""
-    issue = _refresh_issue(target, key, steps)
-    if issue is None:
-        raise graph_mod.Refused(f"{key_label(key)} is not stored for {target}")
-    (ticket,) = intake_mod.slices([issue], _blocker_issues([issue]), [])
-    if ticket.state == "blocked":
-        raise graph_mod.Refused(
-            f"{issue.label} {ticket.reason}: start it once that is merged"
-        )
-    settings = get_settings()
-    clone = clone_dir(settings.clones_dir, target)
-    with steps.step("clone", f"updating {clone}") as done:
-        commit = refine_mod.update_clone(
-            target, clone, targets_dir=settings.targets_dir
-        )
-        done(f"{clone} at {commit[:7]}")
-    return issue
-
-
 def _prepared(target: str, key: str, steps: Steps) -> Issue:
-    """`_prepare_start` in the terminal: a refusal exits."""
-    try:
-        return _prepare_start(target, key, steps)
-    except graph_mod.Refused as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
+    """`service.prepare_start` in the terminal: a refusal exits."""
+    with exits():
+        return service.prepare_start(target, key, steps)
 
 
-def _blocker_issues(tickets: list[Issue]) -> dict[IssueRef, Issue]:
-    """The tickets' blockers as GitHub has them now (read-only; the local
-    store without a token). A blocker that can't be read stays out: it then
-    counts as open."""
-    known: dict[IssueRef, Issue] = {}
-    for ref in dict.fromkeys(b for t in tickets for b in intake_mod.blockers(t)):
-        source = github(ref.repo)
-        if source is None:
-            got = load_issue(get_settings().issues_dir, ref.repo, ref.number)
-        else:
-            got = source.issue(ref.number)
-        if got is not None:
-            known[ref] = got
-    return known
+def _flow_deps(target: str, spent_usd: float = 0.0) -> tuple[graph_mod.Deps, str]:
+    """`service.flow_deps` and the checkpoints' database; exits when the
+    target or the agent isn't set up."""
+    with exits():
+        return service.flow_deps(target, spent_usd), get_settings().postgres_dsn
 
 
 def _open_prs(repo: str) -> list[int] | None:
@@ -328,10 +273,12 @@ def serve(
     if token_file is not None:
         write_token_file(token_file, token)
     steps = Steps(Console(stderr=True, soft_wrap=True))  # Start's checks, logged here
+    # the service's own functions: inside a request they raise domain
+    # errors (409, 503), never a CLI exit
     runner = graph_mod.FlowRunner(
         get_settings().postgres_dsn,
-        lambda repo, spent: _flow_deps(repo, spent)[0],
-        prepare=lambda repo, key: _prepare_start(repo, key, steps),
+        service.flow_deps,
+        prepare=lambda repo, key: service.prepare_start(repo, key, steps),
     )
     typer.echo(f"gate: http://127.0.0.1:{port}/#token={token}  (open this one)")
     if warning := github_access().warning:
@@ -351,25 +298,15 @@ def openapi(out: Path = Path("ui/openapi.json")) -> None:
     typer.echo(f"-> {out}")
 
 
-def _flow_deps(target: str, spent_usd: float = 0.0) -> tuple[graph_mod.Deps, str]:
-    settings = get_settings()
-    rules = loop_rules(target)
-    clone = clone_dir(settings.clones_dir, target)
-    guard = Guard(settings.run_budget_usd, spent_usd)
-    reader = Guarded(claude_code(), guard)
-    deps = graph_mod.Deps(
-        clone=clone,
-        work_dir=settings.work_dir,
-        rules=rules,
-        reader=reader,
-        editor=reader.editing(budget_usd=1.0),
-        sandbox=Podman(image=rules.image, setup=rules.setup),
-        guard=guard,
-        targets_dir=settings.targets_dir,
-        runs_dir=settings.runs_dir,
-        lessons_dir=settings.lessons_dir,
-    )
-    return deps, settings.postgres_dsn
+@contextmanager
+def _leased(dsn: str, thread: str) -> Generator[None]:
+    """`graph_mod.lease` in the terminal: held elsewhere, it exits."""
+    try:
+        with graph_mod.lease(dsn, thread):
+            yield
+    except graph_mod.Refused as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def _flow_report(graph: "CompiledStateGraph[graph_mod.FlowState]", thread: str) -> None:
@@ -405,7 +342,7 @@ def flow_start(
     issue = _prepared(target, _key(key), steps)
     deps, dsn = _flow_deps(target)
     thread = graph_mod.thread_id(issue.repo, issue.key)
-    with graph_mod.compiled(deps, dsn) as graph:
+    with _leased(dsn, thread), graph_mod.compiled(deps, dsn) as graph:
         earlier = ""
         if (found := graph_mod.read_status(graph, thread)) is not None:
             if not restart:
@@ -439,7 +376,7 @@ def flow_resume(
         found = graph_mod.read_status(graph, thread)
     spent = found.state.spent_usd if found else 0.0
     deps, dsn = _flow_deps(target, spent)
-    with graph_mod.compiled(deps, dsn) as graph:
+    with _leased(dsn, thread), graph_mod.compiled(deps, dsn) as graph:
         if not graph.get_state(config).next:
             typer.echo(f"{thread} waits at no gate", err=True)
             raise typer.Exit(code=1)
@@ -530,7 +467,7 @@ def intake(keys: list[str], repo: str = PLAYGROUND) -> None:
     steps = Steps(Console(stderr=True, soft_wrap=True))
     tickets: list[Issue] = []
     for key in keys:
-        issue = _refresh_issue(target, _key(key), steps)
+        issue = service.refresh_issue(target, _key(key), steps)
         if issue is None:
             typer.echo(f"{key_label(key)} is not stored for {target}", err=True)
             raise typer.Exit(code=1)
@@ -538,7 +475,7 @@ def intake(keys: list[str], repo: str = PLAYGROUND) -> None:
     prs = _open_prs(target)
     if prs is None:
         steps.note("PRs", "skipped: no GITHUB_TOKEN, open PRs unknown", ok=False)
-    for sl in intake_mod.slices(tickets, _blocker_issues(tickets), prs or []):
+    for sl in intake_mod.slices(tickets, service.blocker_issues(tickets), prs or []):
         why = f"  {sl.reason}" if sl.reason else ""
         typer.echo(f"  {key_label(sl.key):<6} {sl.state:<8}{why}  {sl.title}")
 
@@ -574,7 +511,7 @@ def run(
     the result afterwards; `--planted` hands it to the agent instead.
     `--spec` takes a `refine --json` file instead of a new refine run (the
     dev may edit it); `--yes` skips the plan gate; `--keep` leaves the
-    worktree in data/work/. When green, a reviewer reads the change and the
+    worktree in WORK_DIR. When green, a reviewer reads the change and the
     PR body goes to data/runs/ with the result; `--apply` also pushes a new
     branch and opens a draft PR (playground only, GITHUB_WRITE_TOKEN).
     `--type` is the triage card's type: bug or feature (a feature spec

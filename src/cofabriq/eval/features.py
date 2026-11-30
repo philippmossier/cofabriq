@@ -11,7 +11,6 @@ takes it out of the worktree with the plant.
 """
 
 import re
-import subprocess
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +20,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from cofabriq.eval.loop import Judged
 from cofabriq.files import newest_by_key
-from cofabriq.git import git
+from cofabriq.git import git, toplevel
 from cofabriq.issues.model import Issue
 from cofabriq.loop.engine import Agent
 from cofabriq.loop.refine import Refined, Route, refine
@@ -37,8 +36,11 @@ from cofabriq.loop.worktree import (
     add_worktree,
     commit_layer,
     keep_tests_at,
+    read_in,
+    remove_in,
     remove_worktree,
     reset_hard,
+    write_in,
 )
 
 _PATCHED = re.compile(r"^\+\+\+ b/(.+)$", re.MULTILINE)
@@ -122,11 +124,10 @@ def ticket(feature: Feature, repo: str) -> Issue:
 def answer_key(features_file: Path) -> list[str]:
     """The set's own files (the toml and its folder of patches) as paths in
     the repo that holds them; none outside a repo."""
-    try:
-        top = git(features_file.resolve().parent, "rev-parse", "--show-toplevel")
-    except subprocess.CalledProcessError:
+    top = toplevel(features_file.parent)
+    if top is None:
         return []
-    own = features_file.resolve().relative_to(Path(top.strip()).resolve())
+    own = features_file.resolve().relative_to(top)
     return [own.as_posix(), own.with_suffix("").as_posix()]
 
 
@@ -149,14 +150,17 @@ def hidden_tests(
 ) -> CheckResult:
     """The reference test files from `commit` over the tree, run, then the
     tree's own versions put back: green = the feature is there."""
-    originals = {t: (worktree / t).read_bytes() for t in feature.tests}
+    originals = {t: read_in(worktree, t) for t in feature.tests}
     try:
         for t in feature.tests:
-            (worktree / t).write_text(git(worktree, "show", f"{commit}:{t}"), "utf-8")
+            reference = git(worktree, "show", f"{commit}:{t}")
+            remove_in(worktree, t)
+            write_in(worktree, t, reference.encode())
         ran = sandbox(repro_command(rules, feature.tests), worktree, network=False)
     finally:
         for t, data in originals.items():
-            (worktree / t).write_bytes(data)
+            remove_in(worktree, t)
+            write_in(worktree, t, data)
     return CheckResult.of("hidden", ran, keep_output=True)
 
 

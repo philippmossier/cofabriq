@@ -23,6 +23,7 @@ import type {
   UseQueryResult
 } from '@tanstack/react-query';
 
+import { apiFetch } from '../lib/api-fetch';
 export interface AddRepo {
   /**
      * The root of the dev's git clone, absolute (`~` allowed).
@@ -760,6 +761,10 @@ line?: number | null;
 end?: number | null;
 };
 
+type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+
+
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
   for (const key of Object.keys(query)) {
@@ -775,18 +780,6 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type specsResponse200 = {
-  data: SpecSummary[]
-  status: 200
-}
-
-export type specsResponseSuccess = (specsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type specsResponse = (specsResponseSuccess)
-
 export const getSpecsUrl = () => {
 
 
@@ -798,23 +791,16 @@ export const getSpecsUrl = () => {
 /**
  * @summary Specs
  */
-export const specs = async ( options?: RequestInit): Promise<specsResponse> => {
+export const specs = async ( options?: Parameters<typeof apiFetch>[1]): Promise<SpecSummary[]> => {
 
-  const res = await fetch(getSpecsUrl(),
+  return apiFetch<SpecSummary[]>(getSpecsUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: specsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as specsResponse
-}
+);}
 
 
 
@@ -827,16 +813,16 @@ export const getSpecsQueryKey = () => {
     }
 
 
-export const getSpecsQueryOptions = <TData = Awaited<ReturnType<typeof specs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, fetch?: RequestInit}
+export const getSpecsQueryOptions = <TData = Awaited<ReturnType<typeof specs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getSpecsQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof specs>>> = ({ signal }) => specs({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof specs>>> = ({ signal }) => specs({ signal, ...requestOptions });
 
 
 
@@ -856,7 +842,7 @@ export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unk
           TError,
           Awaited<ReturnType<typeof specs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unknown>(
@@ -866,11 +852,11 @@ export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unk
           TError,
           Awaited<ReturnType<typeof specs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -878,7 +864,7 @@ export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unk
  */
 
 export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof specs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -895,25 +881,6 @@ export function useSpecs<TData = Awaited<ReturnType<typeof specs>>, TError = unk
 
 
 
-export type specResponse200 = {
-  data: SpecView
-  status: 200
-}
-
-export type specResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type specResponseSuccess = (specResponse200) & {
-  headers: Headers;
-};
-export type specResponseError = (specResponse422) & {
-  headers: Headers;
-};
-
-export type specResponse = (specResponseSuccess | specResponseError)
-
 export const getSpecUrl = (file: string,
     key: string,) => {
 
@@ -927,23 +894,16 @@ export const getSpecUrl = (file: string,
  * @summary Spec
  */
 export const spec = async (file: string,
-    key: string, options?: RequestInit): Promise<specResponse> => {
+    key: string, options?: Parameters<typeof apiFetch>[1]): Promise<SpecView> => {
 
-  const res = await fetch(getSpecUrl(file,key),
+  return apiFetch<SpecView>(getSpecUrl(file,key),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: specResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as specResponse
-}
+);}
 
 
 
@@ -958,16 +918,16 @@ export const getSpecQueryKey = (file: string,
 
 
 export const getSpecQueryOptions = <TData = Awaited<ReturnType<typeof spec>>, TError = HTTPValidationError>(file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getSpecQueryKey(file,key);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof spec>>> = ({ signal }) => spec(file,key, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof spec>>> = ({ signal }) => spec(file,key, { signal, ...requestOptions });
 
 
 
@@ -988,7 +948,7 @@ export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof spec>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPValidationError>(
@@ -999,12 +959,12 @@ export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof spec>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPValidationError>(
  file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1013,7 +973,7 @@ export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPV
 
 export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPValidationError>(
  file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof spec>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1030,18 +990,6 @@ export function useSpec<TData = Awaited<ReturnType<typeof spec>>, TError = HTTPV
 
 
 
-export type runsResponse200 = {
-  data: RunSummary[]
-  status: 200
-}
-
-export type runsResponseSuccess = (runsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type runsResponse = (runsResponseSuccess)
-
 export const getRunsUrl = () => {
 
 
@@ -1053,23 +1001,16 @@ export const getRunsUrl = () => {
 /**
  * @summary Runs
  */
-export const runs = async ( options?: RequestInit): Promise<runsResponse> => {
+export const runs = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RunSummary[]> => {
 
-  const res = await fetch(getRunsUrl(),
+  return apiFetch<RunSummary[]>(getRunsUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: runsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as runsResponse
-}
+);}
 
 
 
@@ -1082,16 +1023,16 @@ export const getRunsQueryKey = () => {
     }
 
 
-export const getRunsQueryOptions = <TData = Awaited<ReturnType<typeof runs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, fetch?: RequestInit}
+export const getRunsQueryOptions = <TData = Awaited<ReturnType<typeof runs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getRunsQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof runs>>> = ({ signal }) => runs({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof runs>>> = ({ signal }) => runs({ signal, ...requestOptions });
 
 
 
@@ -1111,7 +1052,7 @@ export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unkno
           TError,
           Awaited<ReturnType<typeof runs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unknown>(
@@ -1121,11 +1062,11 @@ export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unkno
           TError,
           Awaited<ReturnType<typeof runs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1133,7 +1074,7 @@ export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unkno
  */
 
 export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1150,25 +1091,6 @@ export function useRuns<TData = Awaited<ReturnType<typeof runs>>, TError = unkno
 
 
 
-export type runResponse200 = {
-  data: RunTrace
-  status: 200
-}
-
-export type runResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type runResponseSuccess = (runResponse200) & {
-  headers: Headers;
-};
-export type runResponseError = (runResponse422) & {
-  headers: Headers;
-};
-
-export type runResponse = (runResponseSuccess | runResponseError)
-
 export const getRunUrl = (file: string,
     key: string,) => {
 
@@ -1182,23 +1104,16 @@ export const getRunUrl = (file: string,
  * @summary Run
  */
 export const run = async (file: string,
-    key: string, options?: RequestInit): Promise<runResponse> => {
+    key: string, options?: Parameters<typeof apiFetch>[1]): Promise<RunTrace> => {
 
-  const res = await fetch(getRunUrl(file,key),
+  return apiFetch<RunTrace>(getRunUrl(file,key),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: runResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as runResponse
-}
+);}
 
 
 
@@ -1213,16 +1128,16 @@ export const getRunQueryKey = (file: string,
 
 
 export const getRunQueryOptions = <TData = Awaited<ReturnType<typeof run>>, TError = HTTPValidationError>(file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getRunQueryKey(file,key);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof run>>> = ({ signal }) => run(file,key, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof run>>> = ({ signal }) => run(file,key, { signal, ...requestOptions });
 
 
 
@@ -1243,7 +1158,7 @@ export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPVal
           TError,
           Awaited<ReturnType<typeof run>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPValidationError>(
@@ -1254,12 +1169,12 @@ export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPVal
           TError,
           Awaited<ReturnType<typeof run>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPValidationError>(
  file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1268,7 +1183,7 @@ export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPVal
 
 export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPValidationError>(
  file: string,
-    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, fetch?: RequestInit}
+    key: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof run>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1285,25 +1200,6 @@ export function useRun<TData = Awaited<ReturnType<typeof run>>, TError = HTTPVal
 
 
 
-export type traceResponse200 = {
-  data: StepTree
-  status: 200
-}
-
-export type traceResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type traceResponseSuccess = (traceResponse200) & {
-  headers: Headers;
-};
-export type traceResponseError = (traceResponse422) & {
-  headers: Headers;
-};
-
-export type traceResponse = (traceResponseSuccess | traceResponseError)
-
 export const getTraceUrl = (run: string,) => {
 
 
@@ -1316,23 +1212,16 @@ export const getTraceUrl = (run: string,) => {
  * A run's steps as a tree, the running one included (poll it).
  * @summary Trace
  */
-export const trace = async (run: string, options?: RequestInit): Promise<traceResponse> => {
+export const trace = async (run: string, options?: Parameters<typeof apiFetch>[1]): Promise<StepTree> => {
 
-  const res = await fetch(getTraceUrl(run),
+  return apiFetch<StepTree>(getTraceUrl(run),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: traceResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as traceResponse
-}
+);}
 
 
 
@@ -1345,16 +1234,16 @@ export const getTraceQueryKey = (run: string,) => {
     }
 
 
-export const getTraceQueryOptions = <TData = Awaited<ReturnType<typeof trace>>, TError = HTTPValidationError>(run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, fetch?: RequestInit}
+export const getTraceQueryOptions = <TData = Awaited<ReturnType<typeof trace>>, TError = HTTPValidationError>(run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getTraceQueryKey(run);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof trace>>> = ({ signal }) => trace(run, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof trace>>> = ({ signal }) => trace(run, { signal, ...requestOptions });
 
 
 
@@ -1374,7 +1263,7 @@ export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTT
           TError,
           Awaited<ReturnType<typeof trace>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTTPValidationError>(
@@ -1384,11 +1273,11 @@ export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTT
           TError,
           Awaited<ReturnType<typeof trace>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTTPValidationError>(
- run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, fetch?: RequestInit}
+ run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1396,7 +1285,7 @@ export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTT
  */
 
 export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTTPValidationError>(
- run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, fetch?: RequestInit}
+ run: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof trace>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1413,25 +1302,6 @@ export function useTrace<TData = Awaited<ReturnType<typeof trace>>, TError = HTT
 
 
 
-export type payloadResponse200 = {
-  data: Payload200
-  status: 200
-}
-
-export type payloadResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type payloadResponseSuccess = (payloadResponse200) & {
-  headers: Headers;
-};
-export type payloadResponseError = (payloadResponse422) & {
-  headers: Headers;
-};
-
-export type payloadResponse = (payloadResponseSuccess | payloadResponseError)
-
 export const getPayloadUrl = (run: string,
     span: string,) => {
 
@@ -1447,23 +1317,16 @@ export const getPayloadUrl = (run: string,
  * @summary Payload
  */
 export const payload = async (run: string,
-    span: string, options?: RequestInit): Promise<payloadResponse> => {
+    span: string, options?: Parameters<typeof apiFetch>[1]): Promise<Payload200> => {
 
-  const res = await fetch(getPayloadUrl(run,span),
+  return apiFetch<Payload200>(getPayloadUrl(run,span),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: payloadResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as payloadResponse
-}
+);}
 
 
 
@@ -1478,16 +1341,16 @@ export const getPayloadQueryKey = (run: string,
 
 
 export const getPayloadQueryOptions = <TData = Awaited<ReturnType<typeof payload>>, TError = HTTPValidationError>(run: string,
-    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, fetch?: RequestInit}
+    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getPayloadQueryKey(run,span);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof payload>>> = ({ signal }) => payload(run,span, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof payload>>> = ({ signal }) => payload(run,span, { signal, ...requestOptions });
 
 
 
@@ -1508,7 +1371,7 @@ export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError =
           TError,
           Awaited<ReturnType<typeof payload>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError = HTTPValidationError>(
@@ -1519,12 +1382,12 @@ export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError =
           TError,
           Awaited<ReturnType<typeof payload>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError = HTTPValidationError>(
  run: string,
-    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, fetch?: RequestInit}
+    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1533,7 +1396,7 @@ export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError =
 
 export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError = HTTPValidationError>(
  run: string,
-    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, fetch?: RequestInit}
+    span: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof payload>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1550,18 +1413,6 @@ export function usePayload<TData = Awaited<ReturnType<typeof payload>>, TError =
 
 
 
-export type stepDocsResponse200 = {
-  data: StepDocs200
-  status: 200
-}
-
-export type stepDocsResponseSuccess = (stepDocsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type stepDocsResponse = (stepDocsResponseSuccess)
-
 export const getStepDocsUrl = () => {
 
 
@@ -1574,23 +1425,16 @@ export const getStepDocsUrl = () => {
  * Every step's title, sentence and why (docs/steps/), keyed by `doc`.
  * @summary Step Docs
  */
-export const stepDocs = async ( options?: RequestInit): Promise<stepDocsResponse> => {
+export const stepDocs = async ( options?: Parameters<typeof apiFetch>[1]): Promise<StepDocs200> => {
 
-  const res = await fetch(getStepDocsUrl(),
+  return apiFetch<StepDocs200>(getStepDocsUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: stepDocsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as stepDocsResponse
-}
+);}
 
 
 
@@ -1603,16 +1447,16 @@ export const getStepDocsQueryKey = () => {
     }
 
 
-export const getStepDocsQueryOptions = <TData = Awaited<ReturnType<typeof stepDocs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, fetch?: RequestInit}
+export const getStepDocsQueryOptions = <TData = Awaited<ReturnType<typeof stepDocs>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getStepDocsQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof stepDocs>>> = ({ signal }) => stepDocs({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof stepDocs>>> = ({ signal }) => stepDocs({ signal, ...requestOptions });
 
 
 
@@ -1632,7 +1476,7 @@ export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError
           TError,
           Awaited<ReturnType<typeof stepDocs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError = unknown>(
@@ -1642,11 +1486,11 @@ export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError
           TError,
           Awaited<ReturnType<typeof stepDocs>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1654,7 +1498,7 @@ export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError
  */
 
 export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof stepDocs>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1670,25 +1514,6 @@ export function useStepDocs<TData = Awaited<ReturnType<typeof stepDocs>>, TError
 
 
 
-
-export type codeResponse200 = {
-  data: CodeLines
-  status: 200
-}
-
-export type codeResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type codeResponseSuccess = (codeResponse200) & {
-  headers: Headers;
-};
-export type codeResponseError = (codeResponse422) & {
-  headers: Headers;
-};
-
-export type codeResponse = (codeResponseSuccess | codeResponseError)
 
 export const getCodeUrl = (owner: string,
     name: string,
@@ -1716,23 +1541,16 @@ export const getCodeUrl = (owner: string,
  */
 export const code = async (owner: string,
     name: string,
-    params: CodeParams, options?: RequestInit): Promise<codeResponse> => {
+    params: CodeParams, options?: Parameters<typeof apiFetch>[1]): Promise<CodeLines> => {
 
-  const res = await fetch(getCodeUrl(owner,name,params),
+  return apiFetch<CodeLines>(getCodeUrl(owner,name,params),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: codeResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as codeResponse
-}
+);}
 
 
 
@@ -1749,16 +1567,16 @@ export const getCodeQueryKey = (owner: string,
 
 export const getCodeQueryOptions = <TData = Awaited<ReturnType<typeof code>>, TError = HTTPValidationError>(owner: string,
     name: string,
-    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, fetch?: RequestInit}
+    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getCodeQueryKey(owner,name,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof code>>> = ({ signal }) => code(owner,name,params, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof code>>> = ({ signal }) => code(owner,name,params, { signal, ...requestOptions });
 
 
 
@@ -1780,7 +1598,7 @@ export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof code>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPValidationError>(
@@ -1792,13 +1610,13 @@ export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof code>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, fetch?: RequestInit}
+    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1808,7 +1626,7 @@ export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPV
 export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, fetch?: RequestInit}
+    params: CodeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof code>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1825,18 +1643,6 @@ export function useCode<TData = Awaited<ReturnType<typeof code>>, TError = HTTPV
 
 
 
-export type reposResponse200 = {
-  data: Repo[]
-  status: 200
-}
-
-export type reposResponseSuccess = (reposResponse200) & {
-  headers: Headers;
-};
-;
-
-export type reposResponse = (reposResponseSuccess)
-
 export const getReposUrl = () => {
 
 
@@ -1851,23 +1657,16 @@ export const getReposUrl = () => {
  * tickets; a proven own repo also with neither (just added).
  * @summary Repos
  */
-export const repos = async ( options?: RequestInit): Promise<reposResponse> => {
+export const repos = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Repo[]> => {
 
-  const res = await fetch(getReposUrl(),
+  return apiFetch<Repo[]>(getReposUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: reposResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as reposResponse
-}
+);}
 
 
 
@@ -1880,16 +1679,16 @@ export const getReposQueryKey = () => {
     }
 
 
-export const getReposQueryOptions = <TData = Awaited<ReturnType<typeof repos>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, fetch?: RequestInit}
+export const getReposQueryOptions = <TData = Awaited<ReturnType<typeof repos>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getReposQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof repos>>> = ({ signal }) => repos({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof repos>>> = ({ signal }) => repos({ signal, ...requestOptions });
 
 
 
@@ -1909,7 +1708,7 @@ export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unk
           TError,
           Awaited<ReturnType<typeof repos>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unknown>(
@@ -1919,11 +1718,11 @@ export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unk
           TError,
           Awaited<ReturnType<typeof repos>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1931,7 +1730,7 @@ export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unk
  */
 
 export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repos>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -1948,18 +1747,6 @@ export function useRepos<TData = Awaited<ReturnType<typeof repos>>, TError = unk
 
 
 
-export type githubTokenResponse200 = {
-  data: GitHubAccess
-  status: 200
-}
-
-export type githubTokenResponseSuccess = (githubTokenResponse200) & {
-  headers: Headers;
-};
-;
-
-export type githubTokenResponse = (githubTokenResponseSuccess)
-
 export const getGithubTokenUrl = () => {
 
 
@@ -1973,23 +1760,16 @@ export const getGithubTokenUrl = () => {
  * the server started.
  * @summary Github Token
  */
-export const githubToken = async ( options?: RequestInit): Promise<githubTokenResponse> => {
+export const githubToken = async ( options?: Parameters<typeof apiFetch>[1]): Promise<GitHubAccess> => {
 
-  const res = await fetch(getGithubTokenUrl(),
+  return apiFetch<GitHubAccess>(getGithubTokenUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: githubTokenResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as githubTokenResponse
-}
+);}
 
 
 
@@ -2002,16 +1782,16 @@ export const getGithubTokenQueryKey = () => {
     }
 
 
-export const getGithubTokenQueryOptions = <TData = Awaited<ReturnType<typeof githubToken>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, fetch?: RequestInit}
+export const getGithubTokenQueryOptions = <TData = Awaited<ReturnType<typeof githubToken>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getGithubTokenQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof githubToken>>> = ({ signal }) => githubToken({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof githubToken>>> = ({ signal }) => githubToken({ signal, ...requestOptions });
 
 
 
@@ -2031,7 +1811,7 @@ export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, 
           TError,
           Awaited<ReturnType<typeof githubToken>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, TError = unknown>(
@@ -2041,11 +1821,11 @@ export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, 
           TError,
           Awaited<ReturnType<typeof githubToken>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2053,7 +1833,7 @@ export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, 
  */
 
 export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubToken>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -2070,25 +1850,6 @@ export function useGithubToken<TData = Awaited<ReturnType<typeof githubToken>>, 
 
 
 
-export type issuesResponse200 = {
-  data: IssueRow[]
-  status: 200
-}
-
-export type issuesResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type issuesResponseSuccess = (issuesResponse200) & {
-  headers: Headers;
-};
-export type issuesResponseError = (issuesResponse422) & {
-  headers: Headers;
-};
-
-export type issuesResponse = (issuesResponseSuccess | issuesResponseError)
-
 export const getIssuesUrl = (owner: string,
     name: string,) => {
 
@@ -2104,23 +1865,16 @@ export const getIssuesUrl = (owner: string,
  * @summary Issues
  */
 export const issues = async (owner: string,
-    name: string, options?: RequestInit): Promise<issuesResponse> => {
+    name: string, options?: Parameters<typeof apiFetch>[1]): Promise<IssueRow[]> => {
 
-  const res = await fetch(getIssuesUrl(owner,name),
+  return apiFetch<IssueRow[]>(getIssuesUrl(owner,name),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: issuesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as issuesResponse
-}
+);}
 
 
 
@@ -2135,16 +1889,16 @@ export const getIssuesQueryKey = (owner: string,
 
 
 export const getIssuesQueryOptions = <TData = Awaited<ReturnType<typeof issues>>, TError = HTTPValidationError>(owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getIssuesQueryKey(owner,name);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof issues>>> = ({ signal }) => issues(owner,name, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof issues>>> = ({ signal }) => issues(owner,name, { signal, ...requestOptions });
 
 
 
@@ -2165,7 +1919,7 @@ export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = H
           TError,
           Awaited<ReturnType<typeof issues>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = HTTPValidationError>(
@@ -2176,12 +1930,12 @@ export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = H
           TError,
           Awaited<ReturnType<typeof issues>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = HTTPValidationError>(
  owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2190,7 +1944,7 @@ export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = H
 
 export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = HTTPValidationError>(
  owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issues>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -2206,25 +1960,6 @@ export function useIssues<TData = Awaited<ReturnType<typeof issues>>, TError = H
 
 
 
-
-export type issueResponse200 = {
-  data: IssueView
-  status: 200
-}
-
-export type issueResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type issueResponseSuccess = (issueResponse200) & {
-  headers: Headers;
-};
-export type issueResponseError = (issueResponse422) & {
-  headers: Headers;
-};
-
-export type issueResponse = (issueResponseSuccess | issueResponseError)
 
 export const getIssueUrl = (owner: string,
     name: string,
@@ -2242,23 +1977,16 @@ export const getIssueUrl = (owner: string,
  */
 export const issue = async (owner: string,
     name: string,
-    ticket: string, options?: RequestInit): Promise<issueResponse> => {
+    ticket: string, options?: Parameters<typeof apiFetch>[1]): Promise<IssueView> => {
 
-  const res = await fetch(getIssueUrl(owner,name,ticket),
+  return apiFetch<IssueView>(getIssueUrl(owner,name,ticket),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: issueResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as issueResponse
-}
+);}
 
 
 
@@ -2275,16 +2003,16 @@ export const getIssueQueryKey = (owner: string,
 
 export const getIssueQueryOptions = <TData = Awaited<ReturnType<typeof issue>>, TError = HTTPValidationError>(owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getIssueQueryKey(owner,name,ticket);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof issue>>> = ({ signal }) => issue(owner,name,ticket, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof issue>>> = ({ signal }) => issue(owner,name,ticket, { signal, ...requestOptions });
 
 
 
@@ -2306,7 +2034,7 @@ export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTT
           TError,
           Awaited<ReturnType<typeof issue>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTTPValidationError>(
@@ -2318,13 +2046,13 @@ export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTT
           TError,
           Awaited<ReturnType<typeof issue>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2334,7 +2062,7 @@ export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTT
 export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof issue>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -2351,18 +2079,6 @@ export function useIssue<TData = Awaited<ReturnType<typeof issue>>, TError = HTT
 
 
 
-export type flowListResponse200 = {
-  data: FlowSummary[]
-  status: 200
-}
-
-export type flowListResponseSuccess = (flowListResponse200) & {
-  headers: Headers;
-};
-;
-
-export type flowListResponse = (flowListResponseSuccess)
-
 export const getFlowListUrl = () => {
 
 
@@ -2374,23 +2090,16 @@ export const getFlowListUrl = () => {
 /**
  * @summary Flow List
  */
-export const flowList = async ( options?: RequestInit): Promise<flowListResponse> => {
+export const flowList = async ( options?: Parameters<typeof apiFetch>[1]): Promise<FlowSummary[]> => {
 
-  const res = await fetch(getFlowListUrl(),
+  return apiFetch<FlowSummary[]>(getFlowListUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: flowListResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as flowListResponse
-}
+);}
 
 
 
@@ -2403,16 +2112,16 @@ export const getFlowListQueryKey = () => {
     }
 
 
-export const getFlowListQueryOptions = <TData = Awaited<ReturnType<typeof flowList>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, fetch?: RequestInit}
+export const getFlowListQueryOptions = <TData = Awaited<ReturnType<typeof flowList>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getFlowListQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof flowList>>> = ({ signal }) => flowList({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof flowList>>> = ({ signal }) => flowList({ signal, ...requestOptions });
 
 
 
@@ -2432,7 +2141,7 @@ export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError
           TError,
           Awaited<ReturnType<typeof flowList>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError = unknown>(
@@ -2442,11 +2151,11 @@ export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError
           TError,
           Awaited<ReturnType<typeof flowList>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2454,7 +2163,7 @@ export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError
  */
 
 export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flowList>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -2471,25 +2180,6 @@ export function useFlowList<TData = Awaited<ReturnType<typeof flowList>>, TError
 
 
 
-export type flowResponse200 = {
-  data: FlowView
-  status: 200
-}
-
-export type flowResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type flowResponseSuccess = (flowResponse200) & {
-  headers: Headers;
-};
-export type flowResponseError = (flowResponse422) & {
-  headers: Headers;
-};
-
-export type flowResponse = (flowResponseSuccess | flowResponseError)
-
 export const getFlowUrl = (owner: string,
     name: string,
     ticket: string,) => {
@@ -2505,23 +2195,16 @@ export const getFlowUrl = (owner: string,
  */
 export const flow = async (owner: string,
     name: string,
-    ticket: string, options?: RequestInit): Promise<flowResponse> => {
+    ticket: string, options?: Parameters<typeof apiFetch>[1]): Promise<FlowView> => {
 
-  const res = await fetch(getFlowUrl(owner,name,ticket),
+  return apiFetch<FlowView>(getFlowUrl(owner,name,ticket),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: flowResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as flowResponse
-}
+);}
 
 
 
@@ -2538,16 +2221,16 @@ export const getFlowQueryKey = (owner: string,
 
 export const getFlowQueryOptions = <TData = Awaited<ReturnType<typeof flow>>, TError = HTTPValidationError>(owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getFlowQueryKey(owner,name,ticket);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof flow>>> = ({ signal }) => flow(owner,name,ticket, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof flow>>> = ({ signal }) => flow(owner,name,ticket, { signal, ...requestOptions });
 
 
 
@@ -2569,7 +2252,7 @@ export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof flow>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPValidationError>(
@@ -2581,13 +2264,13 @@ export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPV
           TError,
           Awaited<ReturnType<typeof flow>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -2597,7 +2280,7 @@ export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPV
 export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPValidationError>(
  owner: string,
     name: string,
-    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, fetch?: RequestInit}
+    ticket: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof flow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -2613,25 +2296,6 @@ export function useFlow<TData = Awaited<ReturnType<typeof flow>>, TError = HTTPV
 
 
 
-
-export type flowAnswerResponse200 = {
-  data: Answered
-  status: 200
-}
-
-export type flowAnswerResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type flowAnswerResponseSuccess = (flowAnswerResponse200) & {
-  headers: Headers;
-};
-export type flowAnswerResponseError = (flowAnswerResponse422) & {
-  headers: Headers;
-};
-
-export type flowAnswerResponse = (flowAnswerResponseSuccess | flowAnswerResponseError)
 
 export const getFlowAnswerUrl = (owner: string,
     name: string,
@@ -2649,7 +2313,7 @@ export const getFlowAnswerUrl = (owner: string,
 export const flowAnswer = async (owner: string,
     name: string,
     ticket: string,
-    answer: Answer, options?: RequestInit): Promise<flowAnswerResponse> => {
+    answer: Answer, options?: Parameters<typeof apiFetch>[1]): Promise<Answered> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2665,21 +2329,14 @@ export const flowAnswer = async (owner: string,
     }
     return headers;
   };
-const res = await fetch(getFlowAnswerUrl(owner,name,ticket),
+return apiFetch<Answered>(getFlowAnswerUrl(owner,name,ticket),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(answer)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: flowAnswerResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as flowAnswerResponse
-}
+);}
 
 
 
@@ -2688,15 +2345,15 @@ const res = await fetch(getFlowAnswerUrl(owner,name,ticket),
 export const getFlowAnswerMutationKey = () => ['flowAnswer'] as const;
 
 export const getFlowAnswerMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowAnswer>>, TError,FlowAnswerMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowAnswer>>, TError,FlowAnswerMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof flowAnswer>>, TError,FlowAnswerMutationVariables, TContext> => {
 
 const mutationKey = getFlowAnswerMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -2704,7 +2361,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof flowAnswer>>, FlowAnswerMutationVariables> = (props) => {
           const {owner,name,ticket,data} = props ?? {};
 
-          return  flowAnswer(owner,name,ticket,data,fetchOptions)
+          return  flowAnswer(owner,name,ticket,data,requestOptions)
         }
 
 
@@ -2723,7 +2380,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Flow Answer
  */
 export const useFlowAnswer = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowAnswer>>, TError,FlowAnswerMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowAnswer>>, TError,FlowAnswerMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof flowAnswer>>,
         TError,
@@ -2732,30 +2389,6 @@ export const useFlowAnswer = <TError = HTTPValidationError,
       > => {
       return useMutation(getFlowAnswerMutationOptions(options), queryClient);
     }
-
-export type flowStartResponse200 = {
-  data: Started
-  status: 200
-}
-
-export type flowStartResponse409 = {
-  data: Refusal
-  status: 409
-}
-
-export type flowStartResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type flowStartResponseSuccess = (flowStartResponse200) & {
-  headers: Headers;
-};
-export type flowStartResponseError = (flowStartResponse409 | flowStartResponse422) & {
-  headers: Headers;
-};
-
-export type flowStartResponse = (flowStartResponseSuccess | flowStartResponseError)
 
 export const getFlowStartUrl = (owner: string,
     name: string,
@@ -2778,7 +2411,7 @@ export const getFlowStartUrl = (owner: string,
 export const flowStart = async (owner: string,
     name: string,
     ticket: string,
-    start: Start, options?: RequestInit): Promise<flowStartResponse> => {
+    start: Start, options?: Parameters<typeof apiFetch>[1]): Promise<Started> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2794,21 +2427,14 @@ export const flowStart = async (owner: string,
     }
     return headers;
   };
-const res = await fetch(getFlowStartUrl(owner,name,ticket),
+return apiFetch<Started>(getFlowStartUrl(owner,name,ticket),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(start)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: flowStartResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as flowStartResponse
-}
+);}
 
 
 
@@ -2817,15 +2443,15 @@ const res = await fetch(getFlowStartUrl(owner,name,ticket),
 export const getFlowStartMutationKey = () => ['flowStart'] as const;
 
 export const getFlowStartMutationOptions = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowStart>>, TError,FlowStartMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowStart>>, TError,FlowStartMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof flowStart>>, TError,FlowStartMutationVariables, TContext> => {
 
 const mutationKey = getFlowStartMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -2833,7 +2459,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof flowStart>>, FlowStartMutationVariables> = (props) => {
           const {owner,name,ticket,data} = props ?? {};
 
-          return  flowStart(owner,name,ticket,data,fetchOptions)
+          return  flowStart(owner,name,ticket,data,requestOptions)
         }
 
 
@@ -2852,7 +2478,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Flow Start
  */
 export const useFlowStart = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowStart>>, TError,FlowStartMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof flowStart>>, TError,FlowStartMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof flowStart>>,
         TError,
@@ -2861,25 +2487,6 @@ export const useFlowStart = <TError = Refusal | HTTPValidationError,
       > => {
       return useMutation(getFlowStartMutationOptions(options), queryClient);
     }
-
-export type ticketNewResponse200 = {
-  data: TicketSaved
-  status: 200
-}
-
-export type ticketNewResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type ticketNewResponseSuccess = (ticketNewResponse200) & {
-  headers: Headers;
-};
-export type ticketNewResponseError = (ticketNewResponse422) & {
-  headers: Headers;
-};
-
-export type ticketNewResponse = (ticketNewResponseSuccess | ticketNewResponseError)
 
 export const getTicketNewUrl = (owner: string,
     name: string,) => {
@@ -2898,7 +2505,7 @@ export const getTicketNewUrl = (owner: string,
  */
 export const ticketNew = async (owner: string,
     name: string,
-    newTicket: NewTicket, options?: RequestInit): Promise<ticketNewResponse> => {
+    newTicket: NewTicket, options?: Parameters<typeof apiFetch>[1]): Promise<TicketSaved> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2914,21 +2521,14 @@ export const ticketNew = async (owner: string,
     }
     return headers;
   };
-const res = await fetch(getTicketNewUrl(owner,name),
+return apiFetch<TicketSaved>(getTicketNewUrl(owner,name),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(newTicket)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: ticketNewResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as ticketNewResponse
-}
+);}
 
 
 
@@ -2937,15 +2537,15 @@ const res = await fetch(getTicketNewUrl(owner,name),
 export const getTicketNewMutationKey = () => ['ticketNew'] as const;
 
 export const getTicketNewMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ticketNew>>, TError,TicketNewMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ticketNew>>, TError,TicketNewMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof ticketNew>>, TError,TicketNewMutationVariables, TContext> => {
 
 const mutationKey = getTicketNewMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -2953,7 +2553,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof ticketNew>>, TicketNewMutationVariables> = (props) => {
           const {owner,name,data} = props ?? {};
 
-          return  ticketNew(owner,name,data,fetchOptions)
+          return  ticketNew(owner,name,data,requestOptions)
         }
 
 
@@ -2972,7 +2572,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Ticket New
  */
 export const useTicketNew = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ticketNew>>, TError,TicketNewMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ticketNew>>, TError,TicketNewMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof ticketNew>>,
         TError,
@@ -2981,30 +2581,6 @@ export const useTicketNew = <TError = HTTPValidationError,
       > => {
       return useMutation(getTicketNewMutationOptions(options), queryClient);
     }
-
-export type importIssuesResponse200 = {
-  data: Imported
-  status: 200
-}
-
-export type importIssuesResponse409 = {
-  data: Refusal
-  status: 409
-}
-
-export type importIssuesResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importIssuesResponseSuccess = (importIssuesResponse200) & {
-  headers: Headers;
-};
-export type importIssuesResponseError = (importIssuesResponse409 | importIssuesResponse422) & {
-  headers: Headers;
-};
-
-export type importIssuesResponse = (importIssuesResponseSuccess | importIssuesResponseError)
 
 export const getImportIssuesUrl = (owner: string,
     name: string,) => {
@@ -3023,7 +2599,7 @@ export const getImportIssuesUrl = (owner: string,
  */
 export const importIssues = async (owner: string,
     name: string,
-    importAsk: ImportAsk, options?: RequestInit): Promise<importIssuesResponse> => {
+    importAsk: ImportAsk, options?: Parameters<typeof apiFetch>[1]): Promise<Imported> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3039,21 +2615,14 @@ export const importIssues = async (owner: string,
     }
     return headers;
   };
-const res = await fetch(getImportIssuesUrl(owner,name),
+return apiFetch<Imported>(getImportIssuesUrl(owner,name),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(importAsk)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: importIssuesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as importIssuesResponse
-}
+);}
 
 
 
@@ -3062,15 +2631,15 @@ const res = await fetch(getImportIssuesUrl(owner,name),
 export const getImportIssuesMutationKey = () => ['importIssues'] as const;
 
 export const getImportIssuesMutationOptions = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importIssues>>, TError,ImportIssuesMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importIssues>>, TError,ImportIssuesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof importIssues>>, TError,ImportIssuesMutationVariables, TContext> => {
 
 const mutationKey = getImportIssuesMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -3078,7 +2647,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof importIssues>>, ImportIssuesMutationVariables> = (props) => {
           const {owner,name,data} = props ?? {};
 
-          return  importIssues(owner,name,data,fetchOptions)
+          return  importIssues(owner,name,data,requestOptions)
         }
 
 
@@ -3097,7 +2666,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Import Issues
  */
 export const useImportIssues = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importIssues>>, TError,ImportIssuesMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importIssues>>, TError,ImportIssuesMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof importIssues>>,
         TError,
@@ -3106,18 +2675,6 @@ export const useImportIssues = <TError = Refusal | HTTPValidationError,
       > => {
       return useMutation(getImportIssuesMutationOptions(options), queryClient);
     }
-
-export type repoSetupsResponse200 = {
-  data: RepoSetup[]
-  status: 200
-}
-
-export type repoSetupsResponseSuccess = (repoSetupsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type repoSetupsResponse = (repoSetupsResponseSuccess)
 
 export const getRepoSetupsUrl = () => {
 
@@ -3131,23 +2688,16 @@ export const getRepoSetupsUrl = () => {
  * The dev's own repos (`targets/own/`), each as far as its setup got.
  * @summary Repo Setups
  */
-export const repoSetups = async ( options?: RequestInit): Promise<repoSetupsResponse> => {
+export const repoSetups = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RepoSetup[]> => {
 
-  const res = await fetch(getRepoSetupsUrl(),
+  return apiFetch<RepoSetup[]>(getRepoSetupsUrl(),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: repoSetupsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as repoSetupsResponse
-}
+);}
 
 
 
@@ -3160,16 +2710,16 @@ export const getRepoSetupsQueryKey = () => {
     }
 
 
-export const getRepoSetupsQueryOptions = <TData = Awaited<ReturnType<typeof repoSetups>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, fetch?: RequestInit}
+export const getRepoSetupsQueryOptions = <TData = Awaited<ReturnType<typeof repoSetups>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getRepoSetupsQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof repoSetups>>> = ({ signal }) => repoSetups({ signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof repoSetups>>> = ({ signal }) => repoSetups({ signal, ...requestOptions });
 
 
 
@@ -3189,7 +2739,7 @@ export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TE
           TError,
           Awaited<ReturnType<typeof repoSetups>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TError = unknown>(
@@ -3199,11 +2749,11 @@ export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TE
           TError,
           Awaited<ReturnType<typeof repoSetups>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -3211,7 +2761,7 @@ export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TE
  */
 
 export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, fetch?: RequestInit}
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetups>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -3228,25 +2778,6 @@ export function useRepoSetups<TData = Awaited<ReturnType<typeof repoSetups>>, TE
 
 
 
-export type repoSetupResponse200 = {
-  data: RepoSetup
-  status: 200
-}
-
-export type repoSetupResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type repoSetupResponseSuccess = (repoSetupResponse200) & {
-  headers: Headers;
-};
-export type repoSetupResponseError = (repoSetupResponse422) & {
-  headers: Headers;
-};
-
-export type repoSetupResponse = (repoSetupResponseSuccess | repoSetupResponseError)
-
 export const getRepoSetupUrl = (owner: string,
     name: string,) => {
 
@@ -3260,23 +2791,16 @@ export const getRepoSetupUrl = (owner: string,
  * @summary Repo Setup
  */
 export const repoSetup = async (owner: string,
-    name: string, options?: RequestInit): Promise<repoSetupResponse> => {
+    name: string, options?: Parameters<typeof apiFetch>[1]): Promise<RepoSetup> => {
 
-  const res = await fetch(getRepoSetupUrl(owner,name),
+  return apiFetch<RepoSetup>(getRepoSetupUrl(owner,name),
   {
     ...options,
     method: 'GET'
 
 
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: repoSetupResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as repoSetupResponse
-}
+);}
 
 
 
@@ -3291,16 +2815,16 @@ export const getRepoSetupQueryKey = (owner: string,
 
 
 export const getRepoSetupQueryOptions = <TData = Awaited<ReturnType<typeof repoSetup>>, TError = HTTPValidationError>(owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
 ) => {
 
-const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+const {query: queryOptions, request: requestOptions} = options ?? {};
 
   const queryKey =  queryOptions?.queryKey ?? getRepoSetupQueryKey(owner,name);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof repoSetup>>> = ({ signal }) => repoSetup(owner,name, { signal, ...fetchOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof repoSetup>>> = ({ signal }) => repoSetup(owner,name, { signal, ...requestOptions });
 
 
 
@@ -3321,7 +2845,7 @@ export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TErr
           TError,
           Awaited<ReturnType<typeof repoSetup>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TError = HTTPValidationError>(
@@ -3332,12 +2856,12 @@ export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TErr
           TError,
           Awaited<ReturnType<typeof repoSetup>>
         > , 'initialData'
-      >, fetch?: RequestInit}
+      >, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TError = HTTPValidationError>(
  owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -3346,7 +2870,7 @@ export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TErr
 
 export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TError = HTTPValidationError>(
  owner: string,
-    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, fetch?: RequestInit}
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof repoSetup>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
@@ -3363,30 +2887,6 @@ export function useRepoSetup<TData = Awaited<ReturnType<typeof repoSetup>>, TErr
 
 
 
-export type repoAddResponse200 = {
-  data: SetupStarted
-  status: 200
-}
-
-export type repoAddResponse409 = {
-  data: Refusal
-  status: 409
-}
-
-export type repoAddResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type repoAddResponseSuccess = (repoAddResponse200) & {
-  headers: Headers;
-};
-export type repoAddResponseError = (repoAddResponse409 | repoAddResponse422) & {
-  headers: Headers;
-};
-
-export type repoAddResponse = (repoAddResponseSuccess | repoAddResponseError)
-
 export const getRepoAddUrl = () => {
 
 
@@ -3402,7 +2902,7 @@ export const getRepoAddUrl = () => {
  * until the check. Paid: one agent run (about $0.10).
  * @summary Repo Add
  */
-export const repoAdd = async (addRepo: AddRepo, options?: RequestInit): Promise<repoAddResponse> => {
+export const repoAdd = async (addRepo: AddRepo, options?: Parameters<typeof apiFetch>[1]): Promise<SetupStarted> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3418,21 +2918,14 @@ export const repoAdd = async (addRepo: AddRepo, options?: RequestInit): Promise<
     }
     return headers;
   };
-const res = await fetch(getRepoAddUrl(),
+return apiFetch<SetupStarted>(getRepoAddUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(addRepo)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: repoAddResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as repoAddResponse
-}
+);}
 
 
 
@@ -3441,15 +2934,15 @@ const res = await fetch(getRepoAddUrl(),
 export const getRepoAddMutationKey = () => ['repoAdd'] as const;
 
 export const getRepoAddMutationOptions = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoAdd>>, TError,RepoAddMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoAdd>>, TError,RepoAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof repoAdd>>, TError,RepoAddMutationVariables, TContext> => {
 
 const mutationKey = getRepoAddMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -3457,7 +2950,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof repoAdd>>, RepoAddMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  repoAdd(data,fetchOptions)
+          return  repoAdd(data,requestOptions)
         }
 
 
@@ -3476,7 +2969,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Repo Add
  */
 export const useRepoAdd = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoAdd>>, TError,RepoAddMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoAdd>>, TError,RepoAddMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof repoAdd>>,
         TError,
@@ -3485,30 +2978,6 @@ export const useRepoAdd = <TError = Refusal | HTTPValidationError,
       > => {
       return useMutation(getRepoAddMutationOptions(options), queryClient);
     }
-
-export type repoCheckResponse200 = {
-  data: SetupStarted
-  status: 200
-}
-
-export type repoCheckResponse409 = {
-  data: Refusal
-  status: 409
-}
-
-export type repoCheckResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type repoCheckResponseSuccess = (repoCheckResponse200) & {
-  headers: Headers;
-};
-export type repoCheckResponseError = (repoCheckResponse409 | repoCheckResponse422) & {
-  headers: Headers;
-};
-
-export type repoCheckResponse = (repoCheckResponseSuccess | repoCheckResponseError)
 
 export const getRepoCheckUrl = (owner: string,
     name: string,) => {
@@ -3528,7 +2997,7 @@ export const getRepoCheckUrl = (owner: string,
  */
 export const repoCheck = async (owner: string,
     name: string,
-    checkRepo: CheckRepo, options?: RequestInit): Promise<repoCheckResponse> => {
+    checkRepo: CheckRepo, options?: Parameters<typeof apiFetch>[1]): Promise<SetupStarted> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3544,21 +3013,14 @@ export const repoCheck = async (owner: string,
     }
     return headers;
   };
-const res = await fetch(getRepoCheckUrl(owner,name),
+return apiFetch<SetupStarted>(getRepoCheckUrl(owner,name),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(checkRepo)
   }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: repoCheckResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as repoCheckResponse
-}
+);}
 
 
 
@@ -3567,15 +3029,15 @@ const res = await fetch(getRepoCheckUrl(owner,name),
 export const getRepoCheckMutationKey = () => ['repoCheck'] as const;
 
 export const getRepoCheckMutationOptions = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoCheck>>, TError,RepoCheckMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoCheck>>, TError,RepoCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof repoCheck>>, TError,RepoCheckMutationVariables, TContext> => {
 
 const mutationKey = getRepoCheckMutationKey();
-const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
       : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, fetch: undefined};
+      : {mutation: { mutationKey, }, request: undefined};
 
 
 
@@ -3583,7 +3045,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof repoCheck>>, RepoCheckMutationVariables> = (props) => {
           const {owner,name,data} = props ?? {};
 
-          return  repoCheck(owner,name,data,fetchOptions)
+          return  repoCheck(owner,name,data,requestOptions)
         }
 
 
@@ -3602,7 +3064,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
  * @summary Repo Check
  */
 export const useRepoCheck = <TError = Refusal | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoCheck>>, TError,RepoCheckMutationVariables, TContext>, fetch?: RequestInit}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repoCheck>>, TError,RepoCheckMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof repoCheck>>,
         TError,

@@ -14,14 +14,17 @@ by one test: the contract the acceptance test is written from, 0.3).
 
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cofabriq.files import holding
 from cofabriq.git import files_at, git, try_git
 from cofabriq.issues.model import Issue, Source
 from cofabriq.loop.engine import Agent, AgentRun
+from cofabriq.loop.worktree import add_worktree, clone_lock, remove_worktree
 from cofabriq.targets import target_table
 from cofabriq.untrusted import fenced
 
@@ -338,13 +341,22 @@ def refine(
     earlier: str = "",
     testing: str = "",
 ) -> Refined:
-    """One read-only agent run on the clone's checked-out commit. A feature
-    spec must come with criteria (`NoCriteria` otherwise); a bug spec's are
-    dropped (the reproducer writes the bug's test from the problem and the
-    planned cases), and so are a feature spec's cases (its criteria are)."""
+    """One read-only agent run on the clone's checked-out commit, in a
+    worktree of its own at that commit: another start may move the clone
+    meanwhile, and the agent would read half of one commit and half of the
+    next. A feature spec must come with criteria (`NoCriteria` otherwise);
+    a bug spec's are dropped (the reproducer writes the bug's test from the
+    problem and the planned cases), and so are a feature spec's cases (its
+    criteria are)."""
     commit = head(clone)
     asked = prompt(issue, route, earlier, testing)
-    run = agent(asked, agent_schema(), clone)
+    with tempfile.TemporaryDirectory(prefix="cofabriq-refine-") as tmp:
+        tree = Path(tmp) / "tree"
+        add_worktree(clone, tree, commit)
+        try:
+            run = agent(asked, agent_schema(), tree)
+        finally:
+            remove_worktree(clone, tree)
     spec = Spec.model_validate(run.output)
     if route == "feature" and not [c for c in spec.criteria if c.strip()]:
         raise NoCriteria(f"{issue.label}: the feature spec has no criteria")
@@ -418,12 +430,15 @@ def update_clone(repo: str, clone: Path, *, targets_dir: Path) -> str:
 def sync_clone(clone: Path, url: str, ref: str) -> str:
     """`clone` at `ref` of `url`: cloned if missing, then fetched and
     checked out detached. Returns the commit."""
-    if not (clone / ".git").is_dir():
-        clone.parent.mkdir(parents=True, exist_ok=True)
-        git(Path.cwd(), "clone", "-q", url, str(clone))
-    git(clone, "fetch", "-q", url, ref)
-    git(clone, "checkout", "-q", "--detach", "FETCH_HEAD")
-    return head(clone)
+    clone.parent.mkdir(parents=True, exist_ok=True)
+    with holding(clone_lock(clone), alone=True):
+        if not (clone / ".git").is_dir():
+            # in the clone's folder, not wherever the process runs: that may
+            # be a worktree git refuses (`git.repo_env`), and clone needs none
+            git(clone.parent, "clone", "-q", url, str(clone.resolve()))
+        git(clone, "fetch", "-q", url, ref)
+        git(clone, "checkout", "-q", "--detach", "FETCH_HEAD")
+        return head(clone)
 
 
 def behind(source: CloneFrom) -> int | None:

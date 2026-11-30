@@ -4,8 +4,8 @@ import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { Route, useFlowStart } from "@/api/generated";
 import { Button } from "@/components/ui/button";
+import { refusal } from "@/lib/api-fetch";
 import { refreshFlow } from "@/lib/flows";
-import { dropToken, writeAuth } from "@/lib/token";
 
 /** Bug or feature (the route), then Start: on success the flow's page,
  * where refine runs live; a refusal says why. `again`: replace the issue's
@@ -28,37 +28,22 @@ export function StartFlow({
   const [route, setRoute] = useState<Route>(initial);
   const navigate = useNavigate();
   const client = useQueryClient();
-  const start = useFlowStart({ fetch: writeAuth() });
+  const start = useFlowStart();
   const send = () =>
     start.mutate(
       { owner, name, ticket, data: { route, again } },
       {
-        onSuccess: async (r) => {
-          if (r.status === 200) {
-            // the flow says "running" at once: don't wait for the page's next poll
-            await refreshFlow(client, owner, name, ticket);
-            void navigate({ to: "/flows/$owner/$name/$ticket", params: { owner, name, ticket } });
-          } else if ((r.status as number) === 401) {
-            dropToken(); // the server restarted with a new token
-          }
+        onSuccess: async () => {
+          // the flow says "running" at once: don't wait for the page's next poll
+          await refreshFlow(client, owner, name, ticket);
+          void navigate({ to: "/flows/$owner/$name/$ticket", params: { owner, name, ticket } });
         },
       },
     );
-  const r = start.data;
   // pending, or started and on the way to the flow: never clickable twice
-  const busy = start.isPending || r?.status === 200;
-  // the guard's 401 / 403 aren't in the schema: a plain number
-  const status: number | null = r && r.status !== 200 ? r.status : null;
-  const why =
-    r?.status === 409
-      ? r.data.detail
-      : status === 401
-        ? "The server restarted with a new token: open the new link it printed."
-        : status === 403
-          ? "Open the UI at the address the server printed (127.0.0.1, not localhost)."
-          : status !== null
-            ? `Refused (${status}).`
-            : "";
+  const busy = start.isPending || start.isSuccess;
+  // a 409 (a blocker, a flow already there) or a 503 (the repo not set up) says why
+  const why = start.isError ? refusal(start.error) : "";
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2">

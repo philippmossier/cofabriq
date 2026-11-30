@@ -163,7 +163,7 @@ function CurrentCode({ s, path, span, open: initial }: { s: SpecLike; path: stri
     owner,
     name,
     { commit: s.commit, path, line: span?.from, end: span?.to },
-    { query: { enabled: open && !!s.commit, select: (r) => (r.status === 200 ? r.data : null), staleTime: Infinity } },
+    { query: { enabled: open && !!s.commit, staleTime: Infinity } },
   );
   const c = q.data;
   const where = !span ? "" : span.from === span.to ? `, line ${span.from}` : `, lines ${span.from}-${span.to}`;

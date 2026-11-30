@@ -1,6 +1,6 @@
 # Test gate: your approval of the test
 
-Features only: you read the acceptance test before any code exists; once approved, it is frozen.
+You read the test before any code exists (a bug's repro, a feature's acceptance test) and how it fails now; once approved, it is committed and frozen.
 
 ## Why
 

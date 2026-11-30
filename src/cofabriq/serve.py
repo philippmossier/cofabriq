@@ -65,6 +65,7 @@ from cofabriq.loop.record import RunRecord
 from cofabriq.loop.refine import FileChange, Refined, Route, Spec
 from cofabriq.loop.run import Attempt, CheckResult, LoopResult, load_rules
 from cofabriq.serve_guard import guard
+from cofabriq.service import NotConfigured
 from cofabriq.targets import clone_dir
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -1237,7 +1238,7 @@ def _flow_routes(app: FastAPI, flows: FlowRunner) -> None:
     @app.post(
         "/api/flows/{owner}/{name}/{ticket}/start",
         response_model=Started,
-        responses={409: {"model": Refusal}},
+        responses={409: {"model": Refusal}, 503: {"model": Refusal}},
     )
     def flow_start(owner: str, name: str, ticket: TicketKey, start: Start) -> Started:
         """Start a flow on a stored issue or local ticket: the issue
@@ -1252,6 +1253,8 @@ def _flow_routes(app: FastAPI, flows: FlowRunner) -> None:
             )
         except Refused as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except NotConfigured as exc:  # the target or the agent: not this start
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def _setup_routes(

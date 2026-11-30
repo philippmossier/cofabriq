@@ -22,26 +22,33 @@ implementer can read the repro but not change it.
 """
 
 import shlex
-import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from cofabriq.git import git
 from cofabriq.issues.model import Source, ticket_key
 from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
-from cofabriq.loop.refine import FileChange, Route, Spec
-from cofabriq.loop.sandbox import Ran, Sandbox
+from cofabriq.loop.refine import FileChange, Route, Spec, head
+from cofabriq.loop.sandbox import Podman, Ran, Sandbox
 from cofabriq.loop.worktree import (
+    UnsafePath,
     add_worktree,
+    after_agent,
     changed_paths,
+    changed_since,
+    commit_layer,
     diff,
     place_planted,
+    read_in,
+    record_install,
+    reset_hard,
     restore,
 )
-from cofabriq.targets import target_table
+from cofabriq.targets import repo_slug, target_table
 from cofabriq.untrusted import fenced
 
 MAX_ATTEMPTS = 3
@@ -55,6 +62,25 @@ type Status = Literal[
     "test_rejected",
     "halted",  # the kill switch: a stop, or the run's budget spent
 ]
+
+
+def _relative(path: str) -> str:
+    """A folder or glob in the worktree, from a target file: relative and
+    without `..` (the host writes there, `dir = "../x"` would leave it)."""
+    parts = PurePosixPath(path).parts
+    if PurePosixPath(path).is_absolute() or ".." in parts:
+        raise ValueError(f"{path!r}: must be relative, inside the worktree")
+    return path
+
+
+def _bare(name: str) -> str:
+    if "/" in name or "\\" in name or name in {".", ".."}:
+        raise ValueError(f"{name!r}: a file name, not a path")
+    return name
+
+
+type InWorktree = Annotated[str, AfterValidator(_relative)]
+type FileName = Annotated[str, AfterValidator(_bare)]
 
 
 class Check(BaseModel):
@@ -73,9 +99,9 @@ class Suite(BaseModel):
     name: str
     suffix: str
     cmd: str
-    dir: str
+    dir: InWorktree
     about: str = ""
-    canary_name: str = ""
+    canary_name: FileName = ""
     canary_fail: str = ""
     canary_pass: str = ""
 
@@ -87,7 +113,7 @@ class ScreenshotRule(BaseModel):
 
     suite: str
     cmd: str
-    glob: str
+    glob: InWorktree
 
 
 class LoopRules(BaseModel):
@@ -98,7 +124,7 @@ class LoopRules(BaseModel):
     image: str
     setup: str = ""
     install: str
-    repro_dir: str  # where a planted repro is copied in the worktree
+    repro_dir: InWorktree  # where a planted repro is copied in the worktree
     repro: str  # command prefix; the repro's paths are appended
     checks: list[Check]
     protected: list[str] = []  # the agent's changes to these are reverted
@@ -127,6 +153,11 @@ class LoopRules(BaseModel):
 def load_rules(targets_dir: Path, repo: str) -> LoopRules | None:
     table = target_table(targets_dir, repo, "loop")
     return None if table is None else LoopRules.model_validate(table)
+
+
+def sandbox_for(rules: LoopRules, repo: str) -> Podman:
+    """The target's sandbox: its image, and cache volumes of its own."""
+    return Podman(image=rules.image, setup=rules.setup, target=repo_slug(repo))
 
 
 class Reproduced(BaseModel):
@@ -191,6 +222,9 @@ class LoopResult(BaseModel):
     attempts: list[Attempt]  # the implementer's
     changed: list[str]  # paths in the final diff (a planted repro excluded)
     diff: str
+    # the spec it ran against: an eval pairs a stored diff with this one,
+    # never with a newer spec for the same bug (older runs have none)
+    spec: Spec | None = None
 
     @property
     def key(self) -> str:
@@ -371,8 +405,11 @@ def reproduce_prompt(
     return "\n\n".join([text, *note, spec_part, *context, *later])
 
 
-def _differs(path: Path, original: bytes) -> bool:
-    return not path.is_file() or path.read_bytes() != original
+def _differs(worktree: Path, path: str, original: bytes) -> bool:
+    try:
+        return read_in(worktree, path) != original
+    except (OSError, UnsafePath):  # gone, a link, a folder: put back
+        return True
 
 
 def is_test(path: str, globs: list[str]) -> bool:
@@ -442,6 +479,7 @@ def run_checks(
 def keep_only_tests(rules: LoopRules, worktree: Path) -> tuple[list[str], list[str]]:
     """A test writer's write boundary: every changed file but its tests put
     back. (reverted paths, its test files)"""
+    after_agent(worktree)
     reverted = [p for p in changed_paths(worktree) if not is_test(p, rules.tests)]
     restore(worktree, reverted, {})
     return reverted, changed_paths(worktree)
@@ -533,6 +571,19 @@ class Progress(BaseModel):
     reproduced: list[Attempt] = []
     red: CheckResult | None = None
     status: Status | None = None
+    # the worktree's commit after setup: the run's change is measured from it
+    base: str = ""
+    # the approved test as a layer (`freeze`): the build starts from it and
+    # reads the test from it, never from a tree an agent edited before
+    frozen: str = ""
+
+
+def freeze(p: Progress, worktree: Path) -> Progress:
+    """The test as approved, committed: what every later step starts from.
+    Run again (a gate answered twice after a cut-off), it adds an empty
+    layer over the same tree."""
+    commit_layer(worktree, "the test")
+    return p.model_copy(update={"frozen": head(worktree)})
 
 
 def start_stage(
@@ -567,6 +618,7 @@ def start_stage(
         prepare(worktree)
     if repro_file is not None:
         place_planted(worktree, planted[0], repro_file)
+    p.base = head(worktree)  # after `prepare`, which may commit
     installed = install(rules, worktree, sandbox, planted)
     p.setup_s = round(time.perf_counter() - start, 1)
     if not installed.ok:
@@ -587,6 +639,7 @@ def install(
     if stray:
         ran = Ran(ok=False, seconds=installed.seconds, output="\n".join(stray[:20]))
         return CheckResult.of("install wrote", ran)
+    record_install(worktree)  # what it left in ignored folders, kept as is
     return CheckResult.of("install", installed)
 
 
@@ -636,8 +689,12 @@ def build_stage(
     sandbox: Sandbox,
     instructions: str,
 ) -> list[Attempt]:
-    """3. the fix attempts against the red test, max MAX_ATTEMPTS."""
+    """3. the fix attempts against the red test, max MAX_ATTEMPTS. With
+    the test frozen, from that commit: a build cut off before (a killed
+    process) leaves edits that a rerun must not start from."""
     assert p.red is not None
+    if p.frozen:
+        reset_hard(worktree, p.frozen)
     return fix(
         spec=spec,
         rules=rules,
@@ -648,15 +705,22 @@ def build_stage(
         planted=p.planted,
         failed=[p.red],
         instructions=instructions,
+        frozen=p.frozen,
     )
 
 
 def pack(
-    p: Progress, worktree: Path, status: Status, attempts: list[Attempt]
+    p: Progress,
+    worktree: Path,
+    status: Status,
+    attempts: list[Attempt],
+    spec: Spec | None = None,
 ) -> LoopResult:
-    """The run's result: its final file list and diff (a planted repro
-    left out)."""
-    changed = [path for path in changed_paths(worktree) if path not in p.planted]
+    """The run's result: its final file list and diff against the
+    worktree's commit after setup, layers included (a planted repro left
+    out)."""
+    base = p.base or "HEAD"  # a run paused before `base` existed
+    changed = changed_since(worktree, base, p.planted)
     return LoopResult(
         repo=p.repo,
         number=p.number,
@@ -670,7 +734,8 @@ def pack(
         red=p.red,
         attempts=attempts,
         changed=changed,
-        diff=diff(worktree, p.planted) if changed else "",
+        diff=diff(worktree, p.planted, base) if changed else "",
+        spec=spec,
     )
 
 
@@ -714,7 +779,7 @@ def run_loop(
         prepare=prepare,
     )
     if p.status is not None:
-        return pack(p, worktree, p.status, [])
+        return pack(p, worktree, p.status, [], spec)
     try:
         p = test_stage(
             p,
@@ -726,7 +791,8 @@ def run_loop(
             route=route,
         )
         if p.status is not None:
-            return pack(p, worktree, p.status, [])
+            return pack(p, worktree, p.status, [], spec)
+        p = freeze(p, worktree)  # no gate here: the test as written is approved
         attempts = build_stage(
             p,
             spec=spec,
@@ -738,9 +804,9 @@ def run_loop(
         )
     except Halted:  # the kill switch: what was done so far, no more agents
         p.red = None
-        return pack(p, worktree, "halted", [])
+        return pack(p, worktree, "halted", [], spec)
     status: Status = "green" if attempts[-1].green else "escalated"
-    return pack(p, worktree, status, attempts)
+    return pack(p, worktree, status, attempts, spec)
 
 
 def fix(
@@ -755,14 +821,19 @@ def fix(
     failed: list[CheckResult],
     instructions: str = INSTRUCTIONS,
     context: tuple[str, ...] = (),
+    frozen: str = "",
 ) -> list[Attempt]:
     """The implementer's attempts until repro and checks are green, at most
     MAX_ATTEMPTS: agent edits -> protected files and the repro put back ->
     checks. `failed`: what the first prompt shows (the red repro);
     `context`: more for every prompt, already fenced (the review gate's
-    findings)."""
+    findings). `frozen`: the commit the repro is read from (else the
+    worktree as it is now)."""
     repro_cmd = repro_command(rules, repro)
-    originals = {p: (worktree / p).read_bytes() for p in repro}
+    if frozen:
+        originals = {p: git(worktree, "show", f"{frozen}:{p}").encode() for p in repro}
+    else:
+        originals = {p: read_in(worktree, p) for p in repro}
     attempts: list[Attempt] = []
     for n in range(1, MAX_ATTEMPTS + 1):
         current = diff(worktree, planted) if n > 1 else ""
@@ -773,8 +844,9 @@ def fix(
         except AgentError as exc:
             run, summary, error = None, "", str(exc)
         # write boundary: undo edits to protected files and the repro
+        after_agent(worktree)
         reverted = [p for p in changed_paths(worktree) if p in rules.protected]
-        reverted += [p for p in repro if _differs(worktree / p, originals[p])]
+        reverted += [p for p in repro if _differs(worktree, p, originals[p])]
         restore(worktree, reverted, originals)
         # back pressure: all checks in the sandbox, no network
         checks = run_checks(rules, repro_cmd, worktree, sandbox)
@@ -817,11 +889,17 @@ def collect_evidence(
     )
     if not ran.ok:
         return []
-    found = sorted(worktree.glob(ev.glob))[:MAX_EVIDENCE]
+    found = [p for p in sorted(worktree.glob(ev.glob)) if not p.is_symlink()]
     dest.mkdir(parents=True, exist_ok=True)
     names: list[str] = []
-    for n, path in enumerate(found, 1):
-        name = f"{n}-{path.parent.name[:60]}{path.suffix}"
-        shutil.copyfile(path, dest / name)
+    for path in found:
+        try:  # written by the sandbox: never through a link
+            data = read_in(worktree, path.relative_to(worktree).as_posix())
+        except (OSError, UnsafePath):
+            continue
+        name = f"{len(names) + 1}-{path.parent.name[:60]}{path.suffix}"
+        (dest / name).write_bytes(data)
         names.append(name)
+        if len(names) == MAX_EVIDENCE:
+            break
     return names

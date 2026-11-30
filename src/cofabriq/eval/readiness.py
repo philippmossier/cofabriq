@@ -18,6 +18,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from cofabriq import llm
+from cofabriq.eval.stats import precision_at
 from cofabriq.issues.github import History
 from cofabriq.issues.model import Issue
 from cofabriq.issues.readiness import InfoItem, check_info
@@ -124,21 +125,41 @@ def build(
 @dataclass(frozen=True)
 class Score:
     predicted: int  # issues the method says need info
-    precision: float
+    precision: float  # on the set, as balanced as it was sampled
     recall: float
     f1: float
+    fpr: float = 0.0  # complete reports it asks about anyway
+
+    def precision_at(self, base: float) -> float:
+        """The precision in the stream, where a share `base` needs info."""
+        return precision_at(base, self.recall, self.fpr)
 
 
 def score(infoset: InfoSet, asks: Mapping[int, bool]) -> Score:
     """Precision and recall of "needs info" against the maintainers' label.
     `asks` maps every issue of the set to the method's answer."""
     positives = set(infoset.needs_info)
+    negatives = set(infoset.complete)
     predicted = {n for n, ask in asks.items() if ask}
     tp = len(predicted & positives)
     precision = tp / len(predicted) if predicted else 0.0
     recall = tp / len(positives) if positives else 0.0
     f1 = 2 * precision * recall / (precision + recall) if tp else 0.0
-    return Score(len(predicted), precision, recall, f1)
+    fpr = len(predicted & negatives) / len(negatives) if negatives else 0.0
+    return Score(len(predicted), precision, recall, f1, fpr)
+
+
+def base_rate(issues: Sequence[Issue], rules: ReadinessRules) -> float:
+    """The share of the window's template reports the maintainers labelled
+    as lacking info: how often a card in the stream should ask."""
+    start, end = rules.window
+    reports = [
+        i
+        for i in issues
+        if start <= i.created_at.date() <= end and rules.template in i.body
+    ]
+    flagged = sum(rules.needs_info_label in i.labels for i in reports)
+    return flagged / len(reports) if reports else 0.0
 
 
 class FieldsRecord(llm.Record):

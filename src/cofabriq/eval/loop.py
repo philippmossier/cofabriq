@@ -6,7 +6,9 @@ again, and costs only those agents' runs.
 
 With the agent's own repro (the default) the planted repro is the hidden
 judge: resolved = the loop went green on the agent's test and the planted
-repro passes on the final tree. The agent's test is also checked against
+repro passes on the final tree, and so do the bug's known holes (tests a
+wrong fix failed and the reference fix passed: witnesses and valid proofs,
+`gate.known_holes`). The agent's test is also checked against
 the reference fix (valid = it was red on the planted code and is green with
 the reference patch: it tests this bug, not something else). With
 `planted` the planted repro is handed to the agent and green is resolved
@@ -30,7 +32,13 @@ from cofabriq.git import try_git
 from cofabriq.loop.refine import Refined
 from cofabriq.loop.run import CheckResult, LoopResult, LoopRules, repro_command
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import keep_tests_at, place_planted
+from cofabriq.loop.worktree import (
+    keep_tests_at,
+    place_planted,
+    read_in,
+    remove_in,
+    write_in,
+)
 
 
 def load_specs(refine_dir: Path) -> dict[str, Refined]:
@@ -45,6 +53,16 @@ class Judged(BaseModel):
     result: LoopResult
     judge: CheckResult | None = None  # the planted repro on the final tree
     valid: CheckResult | None = None  # the agent's repro with the reference fix
+    # the bug's known holes on the final tree: every test that was red on a
+    # wrong fix and green with the reference fix (`gate.known_holes`); the
+    # planted repro alone passed 9 of 10 deliberately wrong fixes
+    extra: CheckResult | None = None
+
+    @property
+    def right(self) -> bool | None:
+        """Every judge that ran is green; None when none ran."""
+        ran = [c for c in (self.judge, self.extra) if c is not None]
+        return all(c.ok for c in ran) if ran else None
 
 
 def judge(
@@ -55,8 +73,31 @@ def judge(
     dest = rules.planted_path(planted.name)
     place_planted(worktree, dest, planted)
     ran = sandbox(repro_command(rules, [dest]), worktree, network=False)
-    (worktree / dest).unlink()
+    remove_in(worktree, dest)
     return CheckResult.of("judge", ran, keep_output=True)
+
+
+def judge_extra(
+    worktree: Path, rules: LoopRules, tests: dict[str, str], sandbox: Sandbox
+) -> CheckResult:
+    """The known holes (`tests`: path -> text) on the tree the loop left,
+    then the tree put back (a hole may share a path with the agent's test)."""
+    before: dict[str, bytes | None] = {}
+    for path, text in tests.items():
+        try:
+            before[path] = read_in(worktree, path)
+        except FileNotFoundError:
+            before[path] = None
+        remove_in(worktree, path)
+        write_in(worktree, path, text.encode())
+    try:
+        ran = sandbox(repro_command(rules, list(tests)), worktree, network=False)
+    finally:
+        for path, data in before.items():
+            remove_in(worktree, path)
+            if data is not None:
+                write_in(worktree, path, data)
+    return CheckResult.of("holes", ran, keep_output=True)
 
 
 def validate(
@@ -88,18 +129,21 @@ def against_key(
     planted: Path,
     patch: Path,
     sandbox: Sandbox,
+    holes: dict[str, str] | None = None,
 ) -> Judged:
     """Judge and validity for a run on the agent's own repro (nothing to
-    add when the planted repro was handed in). Needs the worktree the loop
-    left; resets its code."""
+    add when the planted repro was handed in); `holes`: the bug's known
+    holes, judged too. Needs the worktree the loop left; resets its code."""
     if result.planted:
         return Judged(result=result)
-    verdict, valid = None, None
+    verdict, valid, extra = None, None, None
     if result.status == "green":
         verdict = judge(worktree, rules, planted, sandbox)
+        if holes:
+            extra = judge_extra(worktree, rules, holes, sandbox)
     if result.repro:  # last: it resets the code
         valid = validate(worktree, rules, result.repro, patch, sandbox, result.commit)
-    return Judged(result=result, judge=verdict, valid=valid)
+    return Judged(result=result, judge=verdict, valid=valid, extra=extra)
 
 
 @dataclass(frozen=True)
@@ -131,7 +175,7 @@ def score_bug(bug: Answer, judged: Judged) -> BugResult:
         planted=result.planted,
         reproduced=result.red is not None and not result.red.ok,
         valid=None if judged.valid is None else judged.valid.ok,
-        resolved=green and (judged.judge is None or judged.judge.ok),
+        resolved=green and judged.right is not False,
         attempts=len(result.attempts),
         on_target=bool(set(bug.files) & set(result.changed)),
         cost_usd=result.cost_usd,

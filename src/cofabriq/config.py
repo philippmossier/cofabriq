@@ -40,13 +40,19 @@ class Settings(BaseSettings):
     claude_code_oauth_token: SecretStr | None = None
     agent_model: str = "claude-opus-5-5"
     agent_effort: str = "medium"
+    # the target's CLAUDE.md as the agent's system prompt; off only for an
+    # ablation (what the agent finds without the target's own notes)
+    agent_target_rules: bool = True
     # the kill switch: no agent starts while this file exists, and one
     # run (all its agents together) stops at this budget
     stop_file: Path = Path("data/STOP")
     run_budget_usd: float = 3.0
     clones_dir: Path = Path("data/clones")
     refine_dir: Path = Path("data/refine")
-    work_dir: Path = Path("data/work")  # worktrees of the core loop
+    # worktrees of the core loop, outside this repo: the eval answer keys
+    # live in it (playground/, evals/), one `../..` from a worktree inside;
+    # under $HOME, which podman's VM shares on macOS (`WORK_DIR` moves it)
+    work_dir: Path = Path.home() / ".cache" / "cofabriq" / "work"
     runs_dir: Path = Path("data/runs")  # one JSON per `cofabriq run`
     lessons_dir: Path = Path("data/lessons")  # rejections, proposed rules
     human_dir: Path = Path("data/human")  # `eval human`: the PR set, the timings

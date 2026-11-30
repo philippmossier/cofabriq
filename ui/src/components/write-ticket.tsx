@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { getIssuesQueryKey, useTicketNew } from "@/api/generated";
 import { Button } from "@/components/ui/button";
-import { dropToken, writeAuth } from "@/lib/token";
+import { failure, refusal } from "@/lib/api-fetch";
 
 /** A local ticket (L1, L2, ...): written here, kept in cofabriq's data/, never
  * sent to GitHub. A check reads it first and lists what is missing; it fills
@@ -14,18 +14,14 @@ export function WriteTicket({ owner, name, canWrite }: { owner: string; name: st
   const [body, setBody] = useState("");
   const [saved, setSaved] = useState("");
   const client = useQueryClient();
-  const write = useTicketNew({ fetch: writeAuth() });
+  const write = useTicketNew();
   const send = (anyway: boolean) =>
     write.mutate(
       { owner, name, data: { title, body, anyway } },
       {
         onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken(); // the server restarted with a new token
-            return;
-          }
-          if (r.status === 200 && r.data.saved) {
-            setSaved(r.data.saved.ticket);
+          if (r.saved) {
+            setSaved(r.saved.ticket);
             setTitle("");
             setBody("");
             setOpen(false); // the box closes, the line says where it went
@@ -35,10 +31,12 @@ export function WriteTicket({ owner, name, canWrite }: { owner: string; name: st
         },
       },
     );
-  const r = write.data;
-  const gaps = r?.status === 200 && !r.data.saved ? r.data : null;
-  // the guard's 401 / 403 / 503 aren't in the schema: a plain number
-  const status: number | null = r && r.status !== 200 ? r.status : null;
+  const gaps = write.data && !write.data.saved ? write.data : null;
+  const why = !write.isError
+    ? ""
+    : failure(write.error).status === 503
+      ? "The server has no OPENAI_API_KEY: the check can't run."
+      : refusal(write.error);
   if (!open) {
     return (
       <div className="flex items-center gap-3 text-sm">
@@ -78,15 +76,7 @@ export function WriteTicket({ owner, name, canWrite }: { owner: string; name: st
           </ul>
         </div>
       )}
-      {status !== null && (
-        <p className="text-destructive">
-          {status === 401
-            ? "The server restarted with a new token: open the new link it printed."
-            : status === 503
-              ? "The server has no OPENAI_API_KEY: the check can't run."
-              : `Refused (${status}).`}
-        </p>
-      )}
+      {why && <p className="text-destructive">{why}</p>}
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={() => send(false)} disabled={!canWrite || !title.trim() || write.isPending}>
           {write.isPending && <LoaderCircle className="size-4 animate-spin" />}

@@ -15,13 +15,14 @@ import {
   useRepoSetup,
   useRepoSetups,
 } from "@/api/generated";
-import { Loading, Missing, Pre, Section } from "@/components/bits";
+import { Failed, Loading, Pre, Section } from "@/components/bits";
 import { ThreePlaces } from "@/components/three-places";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { refusal } from "@/lib/api-fetch";
 import { usd } from "@/lib/format";
-import { dropToken, useWriteToken, writeAuth } from "@/lib/token";
+import { useWriteToken } from "@/lib/token";
 
 const POLL_MS = 1000;
 
@@ -41,7 +42,7 @@ function PhaseBadge({ phase }: { phase: SetupPhase }) {
 /** The dev's own repos and adding one: a path in, a proposed config out,
  * checked in the sandbox before any flow may run on it. */
 export function ReposPage() {
-  const q = useRepoSetups({ query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const q = useRepoSetups();
   const token = useWriteToken();
   return (
     <div className="space-y-4">
@@ -56,7 +57,9 @@ export function ReposPage() {
       <AddRepo canWrite={token !== null} />
       {q.isPending ? (
         <Loading what="repos" />
-      ) : (q.data ?? []).length > 0 ? (
+      ) : q.isError ? (
+        <Failed what="your repos" error={q.error} />
+      ) : q.data.length > 0 ? (
         <Table>
           <TableHeader>
             <TableRow>
@@ -66,7 +69,7 @@ export function ReposPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(q.data ?? []).map((s) => {
+            {q.data.map((s) => {
               const [owner, name] = s.repo.split("/") as [string, string];
               return (
                 <TableRow key={s.repo}>
@@ -95,26 +98,18 @@ function AddRepo({ canWrite }: { canWrite: boolean }) {
   const [path, setPath] = useState("");
   const client = useQueryClient();
   const navigate = useNavigate();
-  const add = useRepoAdd({ fetch: writeAuth() });
+  const add = useRepoAdd();
   const send = () =>
     add.mutate(
       { data: { path: path.trim(), again: false, repair: false } },
       {
         onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken(); // the server restarted with a new token
-            return;
-          }
-          if (r.status === 200) {
-            await client.invalidateQueries({ queryKey: getRepoSetupsQueryKey() });
-            const [owner, name] = r.data.repo.split("/") as [string, string];
-            await navigate({ to: "/repos/$owner/$name", params: { owner, name } });
-          }
+          await client.invalidateQueries({ queryKey: getRepoSetupsQueryKey() });
+          const [owner, name] = r.repo.split("/") as [string, string];
+          await navigate({ to: "/repos/$owner/$name", params: { owner, name } });
         },
       },
     );
-  const r = add.data;
-  const status: number | null = r && r.status !== 200 ? r.status : null;
   return (
     <div className="space-y-1 text-sm" role="form" aria-label="add a repo">
       <div className="flex flex-wrap items-center gap-2">
@@ -136,15 +131,7 @@ function AddRepo({ canWrite }: { canWrite: boolean }) {
           Read-only here: open the URL that <code>cofabriq serve --write</code> printed to add a repo.
         </p>
       )}
-      {status !== null && (
-        <p className="text-destructive">
-          {r?.status === 409
-            ? r.data.detail
-            : status === 401
-              ? "The server restarted with a new token: open the new link it printed."
-              : `Refused (${status}).`}
-        </p>
-      )}
+      {add.isError && <p className="text-destructive">{refusal(add.error)}</p>}
     </div>
   );
 }
@@ -154,16 +141,10 @@ function AddRepo({ canWrite }: { canWrite: boolean }) {
 export function RepoPage() {
   const { owner, name } = useParams({ from: "/repos/$owner/$name" });
   const q = useRepoSetup(owner, name, {
-    query: {
-      select: (r) => (r.status === 200 ? r.data : null),
-      refetchInterval: (query) => {
-        const r = query.state.data;
-        return r?.status === 200 && r.data.running ? POLL_MS : false;
-      },
-    },
+    query: { refetchInterval: (query) => (query.state.data?.running ? POLL_MS : false) },
   });
   if (q.isPending) return <Loading what="the repo" />;
-  if (!q.data) return <Missing what="repo" />;
+  if (q.isError) return <Failed what="repo" error={q.error} />;
   return <Setup s={q.data} />;
 }
 
@@ -238,21 +219,16 @@ function Steps({ steps, running }: { steps: SetupStep[]; running: boolean }) {
 function Repair({ s, canWrite }: { s: RepoSetup; canWrite: boolean }) {
   const [owner, name] = s.repo.split("/") as [string, string];
   const client = useQueryClient();
-  const add = useRepoAdd({ fetch: writeAuth() });
+  const add = useRepoAdd();
   const send = () =>
     add.mutate(
       { data: { path: s.path, again: false, repair: true } },
       {
-        onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken();
-            return;
-          }
+        onSuccess: async () => {
           await client.invalidateQueries({ queryKey: getRepoSetupQueryKey(owner, name) });
         },
       },
     );
-  const r = add.data;
   return (
     <div className="space-y-1 text-sm">
       <div className="flex flex-wrap items-center gap-3">
@@ -271,7 +247,7 @@ function Repair({ s, canWrite }: { s: RepoSetup; canWrite: boolean }) {
             : "Proposed again twice: fix the file below yourself."}
         </span>
       </div>
-      {r?.status === 409 && <p className="text-destructive">{r.data.detail}</p>}
+      {add.isError && <p className="text-destructive">{refusal(add.error)}</p>}
     </div>
   );
 }
@@ -288,16 +264,12 @@ function stepLabel(name: string): string {
 function Editor({ s, owner, name, canWrite }: { s: RepoSetup; owner: string; name: string; canWrite: boolean }) {
   const [text, setText] = useState(s.config);
   const client = useQueryClient();
-  const check = useRepoCheck({ fetch: writeAuth() });
+  const check = useRepoCheck();
   const send = () =>
     check.mutate(
       { owner, name, data: { config: text } },
       {
-        onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken();
-            return;
-          }
+        onSuccess: async () => {
           await Promise.all([
             client.invalidateQueries({ queryKey: getRepoSetupQueryKey(owner, name) }),
             client.invalidateQueries({ queryKey: getReposQueryKey() }),
@@ -305,8 +277,6 @@ function Editor({ s, owner, name, canWrite }: { s: RepoSetup; owner: string; nam
         },
       },
     );
-  const r = check.data;
-  const status: number | null = r && r.status !== 200 ? r.status : null;
   const unchecked = s.citations.filter((c) => !c.found).length;
   return (
     <div className="space-y-4">
@@ -336,15 +306,7 @@ function Editor({ s, owner, name, canWrite }: { s: RepoSetup; owner: string; nam
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        {status !== null && (
-          <p className="text-sm text-destructive">
-            {r?.status === 409
-              ? r.data.detail
-              : status === 401
-                ? "The server restarted with a new token: open the new link it printed."
-                : `Refused (${status}).`}
-          </p>
-        )}
+        {check.isError && <p className="text-sm text-destructive">{refusal(check.error)}</p>}
         <div className="flex items-center gap-3 text-sm">
           <Button size="sm" onClick={send} disabled={!canWrite || check.isPending}>
             {check.isPending && <LoaderCircle className="size-4 animate-spin" />}

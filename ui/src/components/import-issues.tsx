@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { getIssuesQueryKey, getReposQueryKey, useGithubToken, useImportIssues } from "@/api/generated";
 import { Button } from "@/components/ui/button";
-import { dropToken, writeAuth } from "@/lib/token";
+import { failure, refusal } from "@/lib/api-fetch";
 
 const LIMIT = 50;
 
@@ -11,18 +11,14 @@ const LIMIT = 50;
  * Says which token reads, and warns when that token could write. */
 export function ImportIssues({ owner, name, canWrite }: { owner: string; name: string; canWrite: boolean }) {
   const client = useQueryClient();
-  const access = useGithubToken({ query: { select: (r) => (r.status === 200 ? r.data : null) } }).data;
-  const run = useImportIssues({ fetch: writeAuth() });
+  const access = useGithubToken().data;
+  const run = useImportIssues();
   const send = (confirm: boolean) =>
     run.mutate(
       { owner, name, data: { limit: LIMIT, confirm } },
       {
         onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken(); // the server restarted with a new token
-            return;
-          }
-          if (r.status === 200 && !r.data.asked) {
+          if (!r.asked) {
             await Promise.all([
               client.invalidateQueries({ queryKey: getIssuesQueryKey(owner, name) }),
               client.invalidateQueries({ queryKey: getReposQueryKey() }),
@@ -31,11 +27,13 @@ export function ImportIssues({ owner, name, canWrite }: { owner: string; name: s
         },
       },
     );
-  const r = run.data;
-  const done = r?.status === 200 ? r.data : null;
-  // the guard's 401 / 403 and the 502 / 503 aren't in the schema: a plain number
-  const status: number | null = r && r.status !== 200 ? r.status : null;
-  const noToken = access !== undefined && access?.source == null;
+  const done = run.data ?? null;
+  const why = !run.isError
+    ? ""
+    : failure(run.error).status === 503
+      ? "The server has no GitHub token."
+      : refusal(run.error);
+  const noToken = access !== undefined && access.source == null;
   return (
     <div className="space-y-1 text-sm">
       <div className="flex flex-wrap items-center gap-3">
@@ -65,17 +63,7 @@ export function ImportIssues({ owner, name, canWrite }: { owner: string; name: s
           Imported: {done.written} new or changed, {done.unchanged} unchanged, of {done.total} open.
         </p>
       )}
-      {status !== null && (
-        <p className="text-destructive">
-          {r?.status === 409
-            ? r.data.detail
-            : status === 401
-              ? "The server restarted with a new token: open the new link it printed."
-              : status === 503
-                ? "The server has no GitHub token."
-                : `Refused (${status}).`}
-        </p>
-      )}
+      {why && <p className="text-destructive">{why}</p>}
     </div>
   );
 }

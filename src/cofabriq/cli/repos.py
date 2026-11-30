@@ -2,6 +2,7 @@
 check` proves it in the sandbox. Neither needs a GitHub token: the code
 comes from the dev's local clone."""
 
+import tomllib
 from pathlib import Path
 
 import typer
@@ -15,7 +16,6 @@ from cofabriq.loop import refine as refine_mod
 from cofabriq.loop import run as run_mod
 from cofabriq.loop.engine import AgentError, Guard, Guarded
 from cofabriq.loop.repo_jobs import RepoJobs
-from cofabriq.loop.sandbox import Podman
 from cofabriq.steps import Steps
 from cofabriq.targets import clone_dir, own_target, repo_slug, target_file
 
@@ -113,6 +113,9 @@ def prove(repo: str, on_step: onboard.OnStep | None = None) -> onboard.Checked:
     rules = run_mod.load_rules(settings.targets_dir, repo)
     if path is None or rules is None:
         raise ValueError(f"no [loop] for {repo}")
+    # every table the loop reads, before the sandbox is paid for in time
+    if where := onboard.table_errors(tomllib.loads(path.read_text("utf-8"))):
+        raise ValueError("; ".join(where))
     clone = clone_dir(settings.clones_dir, repo)
     commit = refine_mod.update_clone(repo, clone, targets_dir=settings.targets_dir)
     checked = onboard.check(
@@ -122,7 +125,7 @@ def prove(repo: str, on_step: onboard.OnStep | None = None) -> onboard.Checked:
         clone=clone,
         commit=commit,
         worktree=settings.work_dir / f"{repo_slug(repo)}-check",
-        sandbox=Podman(image=rules.image, setup=rules.setup),
+        sandbox=run_mod.sandbox_for(rules, repo),
         on_step=on_step,
     )
     onboard.save_proof(settings.targets_dir, checked)

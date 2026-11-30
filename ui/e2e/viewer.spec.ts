@@ -79,6 +79,27 @@ test("Import open issues: says which token, warns when it can write, asks above 
   ]);
 });
 
+test("a server error says so, never an empty list; a refused Start says why", async ({ page }) => {
+  await page.route("**/api/runs", (route) =>
+    route.fulfill({ status: 500, json: { detail: "Internal Server Error" } }),
+  );
+  await page.goto("/runs");
+  await expect(page.getByText("Couldn't read the runs: Internal Server Error.")).toBeVisible();
+
+  // a repo not set up any more: a 503 with the reason, not a 500 reading `Exit: `
+  const why = "philippmossier/local-ai-chat-playground: not checked yet: uv run cofabriq repo check";
+  let auth = "";
+  await page.route("**/api/flows/philippmossier/local-ai-chat-playground/51/start", (route) => {
+    auth = route.request().headers()["authorization"] ?? "";
+    return route.fulfill({ status: 503, json: { detail: why } });
+  });
+  await page.goto("/#token=e2e");
+  await page.goto("/issues");
+  await page.getByRole("row", { name: /#51 Chat title/ }).getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(why)).toBeVisible();
+  expect(auth).toBe("Bearer e2e"); // every write gets the token in one place
+});
+
 test("Import open issues is off without a GitHub token", async ({ page }) => {
   await page.goto("/#token=e2e");
   await page.goto("/issues");

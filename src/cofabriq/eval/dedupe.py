@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from cofabriq.eval.stats import precision_at
 from cofabriq.issues.model import Issue
 from cofabriq.targets import target_table
 
@@ -316,9 +317,15 @@ class VerdictScore:
     predicted: int  # `duplicate_of` verdicts, over positives and negatives
     unsure: int  # abstentions with a target
     unsure_right: int  # ... whose target would have been a hit
-    precision: float
+    precision: float  # on the set, as balanced as it was sampled
     recall: float
     f1: float
+    fpr: float = 0.0  # negatives called a duplicate
+    wrong: float = 0.0  # positives called a duplicate of the wrong issue
+
+    def precision_at(self, base: float) -> float:
+        """The precision in the stream, where a share `base` is a duplicate."""
+        return precision_at(base, self.recall, self.fpr, self.wrong)
 
 
 def score_verdicts(
@@ -334,7 +341,8 @@ def score_verdicts(
     `verdicts` maps query number to (verdict, target).
     """
     positives = sum(r.target is not None for r in ranked)
-    predicted = tp = unsure = unsure_right = 0
+    negatives = len(ranked) - positives
+    predicted = tp = unsure = unsure_right = on_negatives = 0
     for r in ranked:
         verdict, target = verdicts[r.query]
         if verdict == "unsure" and target is not None:
@@ -344,7 +352,25 @@ def score_verdicts(
             continue
         predicted += 1
         tp += r.target is not None and r.is_hit(target, cluster)
+        on_negatives += r.target is None
     precision = tp / predicted if predicted else 0.0
     recall = tp / positives if positives else 0.0
     f1 = 2 * precision * recall / (precision + recall) if tp else 0.0
-    return VerdictScore(predicted, unsure, unsure_right, precision, recall, f1)
+    fpr = on_negatives / negatives if negatives else 0.0
+    wrong = (predicted - on_negatives - tp) / positives if positives else 0.0
+    return VerdictScore(
+        predicted, unsure, unsure_right, precision, recall, f1, fpr, wrong
+    )
+
+
+def base_rate(issues: Sequence[Issue], rules: DedupeRules) -> float:
+    """The share of the window's issues the maintainers marked duplicate
+    (the label, or closed as duplicate): how often a verdict in the stream
+    should say so."""
+    window = [i for i in issues if _in_window(i, rules)]
+    label = rules.duplicate_label
+    marked = sum(
+        (label is not None and label in i.labels) or i.state_reason == "duplicate"
+        for i in window
+    )
+    return marked / len(window) if window else 0.0

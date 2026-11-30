@@ -59,7 +59,7 @@ export function Layout() {
 function useWaiting(polling: boolean): number {
   const q = useFlowList({
     query: {
-      select: (r) => (r.status === 200 ? r.data.filter((f) => f.waiting && !f.running).length : 0),
+      select: (flows) => flows.filter((f) => f.waiting && !f.running).length,
       refetchInterval: polling ? POLL_MS : false,
     },
   });
