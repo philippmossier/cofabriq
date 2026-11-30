@@ -28,7 +28,7 @@ from cofabriq.loop.engine import Agent
 from cofabriq.loop.refine import Spec
 from cofabriq.loop.run import Attempt, CheckResult, LoopRules, reproduce
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import commit_layer
+from cofabriq.loop.worktree import commit_layer, read_in
 from cofabriq.untrusted import fenced
 
 WITNESS = """\
@@ -105,7 +105,7 @@ def witness(
     )
     if red is None:
         return Witness(attempts=attempts, tests=[], red=None, valid=None)
-    files = {p: (worktree / p).read_bytes().decode("utf-8") for p in tests}
+    files = {p: read_in(worktree, p).decode("utf-8") for p in tests}
     # back to the planted code with the witness kept, then the reference fix
     valid = validate(worktree, rules, tests, patch, sandbox, base=result.commit)
     return Witness(attempts=attempts, tests=tests, red=red, valid=valid, files=files)

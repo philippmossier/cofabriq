@@ -57,7 +57,6 @@ from cofabriq.loop.engine import (
     stop_reason,
 )
 from cofabriq.loop.handoff import BRANCH_PREFIX
-from cofabriq.loop.sandbox import Podman
 from cofabriq.serve import build as build_api
 from cofabriq.serve_guard import new_token, write_token_file
 from cofabriq.steps import Steps
@@ -363,7 +362,7 @@ def _flow_deps(target: str, spent_usd: float = 0.0) -> tuple[graph_mod.Deps, str
         rules=rules,
         reader=reader,
         editor=reader.editing(budget_usd=1.0),
-        sandbox=Podman(image=rules.image, setup=rules.setup),
+        sandbox=run_mod.sandbox_for(rules, target),
         guard=guard,
         targets_dir=settings.targets_dir,
         runs_dir=settings.runs_dir,

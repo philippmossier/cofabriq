@@ -35,6 +35,14 @@ with the developer's files and network.
   repro itself), so a fix can't pass by weakening the gate.
 - **The commands come from the target file** (`[loop]`: image, setup,
   install, repro, checks), so a second target needs config, not code.
+- **The host treats the worktree as written by the sandbox** (added after
+  0.9): host git names the repo explicitly and runs with command-running
+  config off (`git.py`); file reads and writes under the worktree follow no
+  link (`loop/worktree.py`); the target's CLAUDE.md comes from its commit,
+  not the worktree; what the install left in ignored folders is
+  fingerprinted and may not change. Without network, a command sees the
+  gitfile read-only and the caches and install folders as overlays (its
+  writes there are dropped); caches are per target; no capabilities.
 
 ## Consequences
 

@@ -58,7 +58,6 @@ from cofabriq.loop import run as run_mod
 from cofabriq.loop import sentinel as sentinel_mod
 from cofabriq.loop import worktree as worktree_mod
 from cofabriq.loop.engine import AgentError, AgentRun, Guard, Guarded
-from cofabriq.loop.sandbox import Podman
 from cofabriq.map import build as map_build_mod
 from cofabriq.map import components as components_mod
 from cofabriq.map import fixes as fixes_mod
@@ -675,7 +674,7 @@ def eval_bug_set(
     clone = clone_dir(settings.clones_dir, target)
     commit = refine_mod.update_clone(target, clone, targets_dir=settings.targets_dir)
     typer.echo(f"{target} at {commit[:7]}: {len(planted)} planted bugs")
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
     worktree = settings.work_dir / "bug-set"
     worktree_mod.add_worktree(clone, worktree, commit)
     try:
@@ -756,7 +755,7 @@ def eval_feature_set(
     clone = clone_dir(settings.clones_dir, target)
     commit = refine_mod.update_clone(target, clone, targets_dir=settings.targets_dir)
     typer.echo(f"{target} at {commit[:7]}: {len(feats)} removed features")
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
     worktree = settings.work_dir / "feature-set"
     worktree_mod.add_worktree(clone, worktree, commit)
     try:
@@ -839,7 +838,7 @@ def eval_loop(
         if b not in ready:
             typer.echo(f"  {b.key:<30} skipped: no stored spec at {commit[:7]}")
     typer.echo(f"{target} at {commit[:7]}: {len(ready)} {kind} bugs, {agent.model}")
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
     prefix = "wrong" if wrong else "eval"
 
     def run(bug: PlantedBug) -> loop_eval.Judged:
@@ -925,7 +924,7 @@ def _eval_loop_features(repo: str, only: str | None, workers: int, path: Path) -
         if f not in ready:
             typer.echo(f"  {f.key:<22} skipped: no stored spec at {commit[:7]}")
     typer.echo(f"{target} at {commit[:7]}: {len(ready)} features, {agent.model}")
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
 
     def run(f: features_eval.Feature) -> loop_eval.Judged:
         refined = specs[f.key]
@@ -1012,7 +1011,7 @@ def eval_witness(
     ]
     todo = pick_only(todo, only, lambda k: k, "wrong fix", known=by_key)
     typer.echo(f"{target}: {len(todo)} wrong fixes the planted repro missed")
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
 
     def run(key: str) -> witness_eval.Witness:
         worktree = settings.work_dir / f"witness-{key}"
@@ -1218,7 +1217,7 @@ def eval_gate(
         f"{target}: {sum(k == 'right' for _, k, _ in todo)} right, "
         f"{sum(k == 'wrong' for _, k, _ in todo)} wrong fixes, {reader.model}"
     )
-    sandbox = Podman(image=rules.image, setup=rules.setup)
+    sandbox = run_mod.sandbox_for(rules, target)
 
     def run(case: tuple[str, review_eval.Kind, loop_eval.Judged]) -> gate_eval.GateCase:
         key, kind, judged = case
@@ -1371,7 +1370,7 @@ def eval_repo_add(
                 clone=clone,
                 commit=commit,
                 worktree=settings.work_dir / f"repo-add-{repo_slug(target)}",
-                sandbox=Podman(image=rules.image, setup=rules.setup),
+                sandbox=run_mod.sandbox_for(rules, target),
             )
             s = onboard_eval.score(proposed, checked)
             scored.append(s)

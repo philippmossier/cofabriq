@@ -22,26 +22,29 @@ implementer can read the repro but not change it.
 """
 
 import shlex
-import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from cofabriq.issues.model import Source, ticket_key
 from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
 from cofabriq.loop.refine import FileChange, Route, Spec
-from cofabriq.loop.sandbox import Ran, Sandbox
+from cofabriq.loop.sandbox import Podman, Ran, Sandbox
 from cofabriq.loop.worktree import (
+    UnsafePath,
     add_worktree,
+    after_agent,
     changed_paths,
     diff,
     place_planted,
+    read_in,
+    record_install,
     restore,
 )
-from cofabriq.targets import target_table
+from cofabriq.targets import repo_slug, target_table
 from cofabriq.untrusted import fenced
 
 MAX_ATTEMPTS = 3
@@ -55,6 +58,25 @@ type Status = Literal[
     "test_rejected",
     "halted",  # the kill switch: a stop, or the run's budget spent
 ]
+
+
+def _relative(path: str) -> str:
+    """A folder or glob in the worktree, from a target file: relative and
+    without `..` (the host writes there, `dir = "../x"` would leave it)."""
+    parts = PurePosixPath(path).parts
+    if PurePosixPath(path).is_absolute() or ".." in parts:
+        raise ValueError(f"{path!r}: must be relative, inside the worktree")
+    return path
+
+
+def _bare(name: str) -> str:
+    if "/" in name or "\\" in name or name in {".", ".."}:
+        raise ValueError(f"{name!r}: a file name, not a path")
+    return name
+
+
+type InWorktree = Annotated[str, AfterValidator(_relative)]
+type FileName = Annotated[str, AfterValidator(_bare)]
 
 
 class Check(BaseModel):
@@ -73,9 +95,9 @@ class Suite(BaseModel):
     name: str
     suffix: str
     cmd: str
-    dir: str
+    dir: InWorktree
     about: str = ""
-    canary_name: str = ""
+    canary_name: FileName = ""
     canary_fail: str = ""
     canary_pass: str = ""
 
@@ -87,7 +109,7 @@ class ScreenshotRule(BaseModel):
 
     suite: str
     cmd: str
-    glob: str
+    glob: InWorktree
 
 
 class LoopRules(BaseModel):
@@ -98,7 +120,7 @@ class LoopRules(BaseModel):
     image: str
     setup: str = ""
     install: str
-    repro_dir: str  # where a planted repro is copied in the worktree
+    repro_dir: InWorktree  # where a planted repro is copied in the worktree
     repro: str  # command prefix; the repro's paths are appended
     checks: list[Check]
     protected: list[str] = []  # the agent's changes to these are reverted
@@ -127,6 +149,11 @@ class LoopRules(BaseModel):
 def load_rules(targets_dir: Path, repo: str) -> LoopRules | None:
     table = target_table(targets_dir, repo, "loop")
     return None if table is None else LoopRules.model_validate(table)
+
+
+def sandbox_for(rules: LoopRules, repo: str) -> Podman:
+    """The target's sandbox: its image, and cache volumes of its own."""
+    return Podman(image=rules.image, setup=rules.setup, target=repo_slug(repo))
 
 
 class Reproduced(BaseModel):
@@ -371,8 +398,11 @@ def reproduce_prompt(
     return "\n\n".join([text, *note, spec_part, *context, *later])
 
 
-def _differs(path: Path, original: bytes) -> bool:
-    return not path.is_file() or path.read_bytes() != original
+def _differs(worktree: Path, path: str, original: bytes) -> bool:
+    try:
+        return read_in(worktree, path) != original
+    except (OSError, UnsafePath):  # gone, a link, a folder: put back
+        return True
 
 
 def is_test(path: str, globs: list[str]) -> bool:
@@ -442,6 +472,7 @@ def run_checks(
 def keep_only_tests(rules: LoopRules, worktree: Path) -> tuple[list[str], list[str]]:
     """A test writer's write boundary: every changed file but its tests put
     back. (reverted paths, its test files)"""
+    after_agent(worktree)
     reverted = [p for p in changed_paths(worktree) if not is_test(p, rules.tests)]
     restore(worktree, reverted, {})
     return reverted, changed_paths(worktree)
@@ -587,6 +618,7 @@ def install(
     if stray:
         ran = Ran(ok=False, seconds=installed.seconds, output="\n".join(stray[:20]))
         return CheckResult.of("install wrote", ran)
+    record_install(worktree)  # what it left in ignored folders, kept as is
     return CheckResult.of("install", installed)
 
 
@@ -762,7 +794,7 @@ def fix(
     `context`: more for every prompt, already fenced (the review gate's
     findings)."""
     repro_cmd = repro_command(rules, repro)
-    originals = {p: (worktree / p).read_bytes() for p in repro}
+    originals = {p: read_in(worktree, p) for p in repro}
     attempts: list[Attempt] = []
     for n in range(1, MAX_ATTEMPTS + 1):
         current = diff(worktree, planted) if n > 1 else ""
@@ -773,8 +805,9 @@ def fix(
         except AgentError as exc:
             run, summary, error = None, "", str(exc)
         # write boundary: undo edits to protected files and the repro
+        after_agent(worktree)
         reverted = [p for p in changed_paths(worktree) if p in rules.protected]
-        reverted += [p for p in repro if _differs(worktree / p, originals[p])]
+        reverted += [p for p in repro if _differs(worktree, p, originals[p])]
         restore(worktree, reverted, originals)
         # back pressure: all checks in the sandbox, no network
         checks = run_checks(rules, repro_cmd, worktree, sandbox)
@@ -817,11 +850,17 @@ def collect_evidence(
     )
     if not ran.ok:
         return []
-    found = sorted(worktree.glob(ev.glob))[:MAX_EVIDENCE]
+    found = [p for p in sorted(worktree.glob(ev.glob)) if not p.is_symlink()]
     dest.mkdir(parents=True, exist_ok=True)
     names: list[str] = []
-    for n, path in enumerate(found, 1):
-        name = f"{n}-{path.parent.name[:60]}{path.suffix}"
-        shutil.copyfile(path, dest / name)
+    for path in found:
+        try:  # written by the sandbox: never through a link
+            data = read_in(worktree, path.relative_to(worktree).as_posix())
+        except (OSError, UnsafePath):
+            continue
+        name = f"{len(names) + 1}-{path.parent.name[:60]}{path.suffix}"
+        (dest / name).write_bytes(data)
         names.append(name)
+        if len(names) == MAX_EVIDENCE:
+            break
     return names

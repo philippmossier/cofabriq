@@ -32,6 +32,7 @@ from cofabriq.loop.gate import Gated, review_gate
 from cofabriq.loop.refine import Spec
 from cofabriq.loop.run import CheckResult, LoopRules, repro_command
 from cofabriq.loop.sandbox import Sandbox
+from cofabriq.loop.worktree import write_in
 
 type Outcome = Literal["published", "false_block", "blocked", "fixed", "leaked"]
 
@@ -69,8 +70,7 @@ def _rerun(
 ) -> CheckResult:
     """The witness test, as written, on the tree the gate left."""
     for p, text in files.items():
-        (worktree / p).parent.mkdir(parents=True, exist_ok=True)
-        (worktree / p).write_text(text, "utf-8")
+        write_in(worktree, p, text.encode())
     ran = sandbox(repro_command(rules, list(files)), worktree, network=False)
     return CheckResult.of("witness", ran, keep_output=True)
 

@@ -1,5 +1,7 @@
 name: cofabriq
 
+# Every port on 127.0.0.1 only: the passwords are fixed dev values, and
+# Postgres holds the paused flows' checkpoints.
 services:
   postgres:
     image: docker.io/pgvector/pgvector:pg17
@@ -8,7 +10,7 @@ services:
       POSTGRES_PASSWORD: cofabriq
       POSTGRES_DB: cofabriq
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -23,8 +25,8 @@ services:
     environment:
       NEO4J_AUTH: neo4j/cofabriq-dev
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     volumes:
       - neo4jdata:/data
     healthcheck:
@@ -42,7 +44,7 @@ services:
       NEO4J_server_memory_heap_max__size: 256m
       NEO4J_server_memory_pagecache_size: 64m
     ports:
-      - "7688:7687"
+      - "127.0.0.1:7688:7687"
     tmpfs:
       - /data
 
@@ -51,8 +53,8 @@ services:
   jaeger:
     image: docker.io/jaegertracing/jaeger:2.23.0
     ports:
-      - "4318:4318"
-      - "16686:16686"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:16686:16686"
 
 volumes:
   pgdata:

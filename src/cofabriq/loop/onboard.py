@@ -35,7 +35,13 @@ from cofabriq.loop.engine import Agent, AgentRun
 from cofabriq.loop.refine import CloneFrom, clone_from
 from cofabriq.loop.run import Check, CheckResult, LoopRules, Suite, install
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import add_worktree, remove_worktree, reset_hard
+from cofabriq.loop.worktree import (
+    add_worktree,
+    remove_in,
+    remove_worktree,
+    reset_hard,
+    write_in,
+)
 from cofabriq.targets import OWN, own_target, repo_slug, target_file
 from cofabriq.untrusted import fenced, quote_in
 
@@ -542,15 +548,14 @@ def _canary(suite: Suite, worktree: Path, commit: str, sandbox: Sandbox) -> Cana
         why = f"no canary ending in {suite.suffix!r} in [[loop.suites]] {suite.name}"
         return Canary(suite=suite.name, red=False, green=False, output=why)
     rel = f"{suite.dir.rstrip('/')}/{name}"
-    path = worktree / rel
     cmd = f"{suite.cmd} {shlex.quote(rel)}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(fail, "utf-8")
+    write_in(worktree, rel, fail.encode())
     failed = sandbox(cmd, worktree, network=False)
-    path.write_text(ok, "utf-8")
+    remove_in(worktree, rel)  # the run may have left a link in its place
+    write_in(worktree, rel, ok.encode())
     passed = sandbox(cmd, worktree, network=False)
     reset_hard(worktree, commit)
-    path.unlink(missing_ok=True)  # in an ignored folder, the reset keeps it
+    remove_in(worktree, rel)  # in an ignored folder, the reset keeps it
     wrong = failed.output if failed.ok else passed.output if not passed.ok else ""
     return Canary(suite=suite.name, red=not failed.ok, green=passed.ok, output=wrong)
 

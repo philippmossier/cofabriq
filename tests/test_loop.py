@@ -3,6 +3,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from cofabriq.eval.bugs import PlantedBug, load_bugs, planted_for
 from cofabriq.eval.loop import Judged, against_key, load_specs, score_bug, summarize
 from cofabriq.eval.triage import load_seed
@@ -18,10 +21,11 @@ from cofabriq.loop.run import (
     reproduce_prompt,
     run_loop,
 )
-from cofabriq.loop.sandbox import Podman, Ran, holding, tail
-from cofabriq.loop.worktree import remove_worktree
+from cofabriq.loop.sandbox import Podman, Ran, holding, run_command, tail
+from cofabriq.loop.worktree import add_worktree, record_install, remove_worktree
 from tests.builders import AGENT_RULES, REPRO, RULES, loop_result, setup, spec
 from tests.fakes import Edit, EditingAgent, HostSandbox, both, loop, write
+from tests.gitrepo import init_repo
 
 
 def test_green_on_the_second_try_with_errors_fed_back(tmp_path: Path) -> None:
@@ -108,6 +112,55 @@ def test_podman_mounts_only_the_worktree_and_cuts_network() -> None:
     assert [m for m in mounts if m.startswith("/")] == ["/w:/app"]
     on = sandbox.command("pnpm install", Path("/w"), network=True)
     assert on[on.index("--network") + 1] == "bridge"
+
+
+def test_podman_without_network_changes_nothing_that_lasts(tmp_path: Path) -> None:
+    clone = init_repo(tmp_path / "clone", {".gitignore": "node_modules\nlink\n"})
+    wt = tmp_path / "work" / "w"
+    add_worktree(clone, wt, "HEAD")
+    (wt / "node_modules/p").mkdir(parents=True)
+    (wt / "node_modules/p/index.js").write_text("")
+    (wt / "link").symlink_to(tmp_path)  # left by an install: never mounted
+    record_install(wt)
+    sandbox = Podman(image="x", target="o-n")
+
+    def mounts(network: bool) -> list[str]:
+        argv = sandbox.command("t", wt, network=network, name="c1")
+        assert argv[argv.index("--name") + 1] == "c1"
+        assert "--cap-drop=ALL" in argv and "--security-opt=no-new-privileges" in argv
+        return [argv[i + 1] for i, a in enumerate(argv) if a == "--volume"]
+
+    root = wt.resolve()
+    off = mounts(network=False)
+    assert off[:2] == [f"{root}:/app", f"{root}/.git:/app/.git:ro"]
+    assert f"{root}/node_modules:/app/node_modules:O" in off
+    assert not any("link" in m for m in off)
+    assert "cofabriq-o-n-cache:/cache:O" in off  # writes dropped on exit
+    on = mounts(network=True)
+    assert "cofabriq-o-n-cache:/cache:z" in on  # the install fills it
+    assert not any("node_modules" in m for m in on)
+    # what the install moves into a cache stays runnable from an overlay
+    s0 = "--security-opt=label=level:s0"
+    assert s0 in sandbox.command("i", wt, network=True)
+    assert s0 not in sandbox.command("t", wt, network=False)
+
+
+def test_a_timed_out_container_is_removed(tmp_path: Path) -> None:
+    removed: list[str] = []
+    ran = run_command(["sleep", "5"], tmp_path, 0.2, lambda: removed.append("c1"))
+    assert not ran.ok and "timed out" in ran.output and removed == ["c1"]
+
+
+def test_target_paths_stay_inside_the_worktree() -> None:
+    base = {"name": "unit", "suffix": ".test.ts", "cmd": "vitest run"}
+    for bad in (
+        {"dir": "../victim"},
+        {"dir": "/etc"},
+        {"dir": "t", "canary_name": "../x"},
+    ):
+        with pytest.raises(ValidationError):
+            Suite.model_validate(base | bad)
+    assert Suite.model_validate(base | {"dir": "src/t", "canary_name": "c.test.ts"})
 
 
 def test_an_install_runs_alone_checks_side_by_side(tmp_path: Path) -> None:

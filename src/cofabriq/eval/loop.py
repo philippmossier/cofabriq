@@ -30,7 +30,7 @@ from cofabriq.git import try_git
 from cofabriq.loop.refine import Refined
 from cofabriq.loop.run import CheckResult, LoopResult, LoopRules, repro_command
 from cofabriq.loop.sandbox import Sandbox
-from cofabriq.loop.worktree import keep_tests_at, place_planted
+from cofabriq.loop.worktree import keep_tests_at, place_planted, remove_in
 
 
 def load_specs(refine_dir: Path) -> dict[str, Refined]:
@@ -55,7 +55,7 @@ def judge(
     dest = rules.planted_path(planted.name)
     place_planted(worktree, dest, planted)
     ran = sandbox(repro_command(rules, [dest]), worktree, network=False)
-    (worktree / dest).unlink()
+    remove_in(worktree, dest)
     return CheckResult.of("judge", ran, keep_output=True)
 
 

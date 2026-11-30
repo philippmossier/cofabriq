@@ -13,6 +13,9 @@ Flags that make a run reproducible and contained:
   agent would see it. Both modes skip CLAUDE.md discovery (and `--add-dir`
   doesn't bring it back, measured), so it is passed in explicitly; parent
   directories' CLAUDE.md files (cofabriq's own, a dev's private one) never.
+  As committed, not as it is in the worktree: a test run in the sandbox
+  can rewrite that file, and it would become the next agent's system
+  prompt (`committed_rules`).
 - `--safe-mode` (subscription): `--bare` never reads an OAuth token, so the
   same isolation comes from safe mode (no CLAUDE.md, hooks, plugins, skills;
   the target's own `.claude/settings.json` hooks included) plus an empty
@@ -48,6 +51,7 @@ from typing import Protocol
 from pydantic import BaseModel, Field, ValidationError
 
 from cofabriq import tracing
+from cofabriq.git import base_commit, git, try_git
 
 READ_ONLY = ("Read", "Grep", "Glob")
 EDIT = (*READ_ONLY, "Edit", "Write")
@@ -136,10 +140,12 @@ class ClaudeCode:
         """The same agent with Edit/Write (the implementer of the loop)."""
         return replace(self, tools=EDIT, budget_usd=budget_usd)
 
-    def command(self, schema: dict[str, object], cwd: Path) -> list[str]:
-        """`claude -p` as argv; the prompt goes in on stdin (see `__call__`)."""
+    def command(
+        self, schema: dict[str, object], cwd: Path, rules: Path | None = None
+    ) -> list[str]:
+        """`claude -p` as argv; the prompt goes in on stdin (see `__call__`).
+        `rules`: the target's CLAUDE.md (`committed_rules`)."""
         writes = bool({"Edit", "Write"} & set(self.tools))
-        rules = (cwd / "CLAUDE.md").absolute()  # claude runs inside cwd
         return [
             self.binary,
             "-p",  # headless: one prompt in, one answer out, no UI
@@ -151,7 +157,7 @@ class ClaudeCode:
             "--tools",  # the only tools the agent gets
             ",".join(self.tools),
             # the target's own rules (see the docstring)
-            *(["--append-system-prompt-file", str(rules)] if rules.is_file() else []),
+            *(["--append-system-prompt-file", str(rules)] if rules else []),
             # only when it can write: approve edits without asking
             *(["--permission-mode", "acceptEdits"] if writes else []),
             "--model",
@@ -181,9 +187,13 @@ class ClaudeCode:
         ) as span:
             tracing.capture(span, prompt=prompt)
             start = time.perf_counter()
-            with tempfile.TemporaryDirectory(prefix="cofabriq-claude-") as config:
+            with (
+                tempfile.TemporaryDirectory(prefix="cofabriq-claude-") as config,
+                tempfile.TemporaryDirectory(prefix="cofabriq-rules-") as kept,
+            ):
+                rules = committed_rules(cwd, Path(kept))
                 done = subprocess.run(
-                    self.command(schema, cwd),
+                    self.command(schema, cwd, rules),
                     input=prompt,  # stdin: no argv size limit, not visible in `ps`
                     capture_output=True,
                     text=True,
@@ -209,6 +219,21 @@ class ClaudeCode:
             )
             tracing.capture(span, answer=run.output)
         return run
+
+
+def committed_rules(cwd: Path, dest: Path) -> Path | None:
+    """The target's CLAUDE.md as committed at the commit the run started
+    from (the newest one not by cofabriq), copied to `dest`; None without
+    one. Never the file in the worktree, which sandboxed code can write."""
+    base = base_commit(cwd)
+    if base is None:
+        return None
+    found, _ = try_git(cwd, "cat-file", "-e", f"{base}:CLAUDE.md")
+    if not found:
+        return None
+    path = dest / "CLAUDE.md"
+    path.write_text(git(cwd, "show", f"{base}:CLAUDE.md"), "utf-8")
+    return path
 
 
 def _env(auth: Auth, config: Path) -> dict[str, str]:

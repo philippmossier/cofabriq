@@ -1,13 +1,20 @@
 """Helpers to build throwaway git repos in tests."""
 
-import os
 import subprocess
 from pathlib import Path
 
+from cofabriq.git import git_env
+
 
 def git(repo: Path, *args: str) -> str:
+    """A plain git, without the caller's `GIT_*` variables (inside the
+    pre-commit hook `GIT_INDEX_FILE` points at cofabriq's own index)."""
     return subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, check=True, text=True
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        check=True,
+        text=True,
+        env=git_env(),
     ).stdout.strip()
 
 
@@ -34,8 +41,8 @@ def dated_commit(
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(content)
     stamp = f"{day}T12:00:00+00:00"
-    env = os.environ | {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    env = git_env() | {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, env=env)
     subprocess.run(
         [
             "git",
