@@ -38,10 +38,11 @@ def test_flow_start_refuses_a_blocked_ticket_before_refine(
     def unread(_: object) -> dict[IssueRef, Issue]:  # #2 unread: counts as open
         return {}
 
-    def set_up(_: object) -> object:  # the target's [loop] is there
+    def set_up(*_: object) -> object:  # the target's [loop] and the agent are there
         return None
 
     monkeypatch.setattr(service, "loop_rules", set_up)
+    monkeypatch.setattr(service, "agent", set_up)  # CI has no agent credentials
     monkeypatch.setattr(service, "refresh_issue", refresh)
     monkeypatch.setattr(service, "blocker_issues", unread)
 
