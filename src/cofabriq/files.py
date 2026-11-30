@@ -1,10 +1,13 @@
 """Result files under `data/`: the time stamp in their names, the stamped
-writes of runs and evals, the newest record per key over them, and the
-atomic write every cache and index goes through."""
+writes of runs and evals, the newest record per key over them, the
+atomic write every cache and index goes through, and the lock file that
+keeps two processes off one shared folder."""
 
+import fcntl
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +18,22 @@ STAMP = "%Y%m%dT%H%M%S"  # UTC, so names sort by time
 
 def stamp() -> str:
     return f"{datetime.now(UTC):{STAMP}}"
+
+
+@contextmanager
+def holding(lock: Path, *, alone: bool) -> Generator[None]:
+    """The block runs holding `lock`: `alone` waits until no one else holds
+    it and keeps everyone out; otherwise it is shared with others who
+    share. Across threads and processes (each `open` is its own holder, so
+    a holder that takes it again inside the block waits for itself); the
+    OS drops it when the holder dies."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX if alone else fcntl.LOCK_SH)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def write_atomic(path: Path, data: bytes) -> None:

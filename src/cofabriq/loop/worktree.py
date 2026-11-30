@@ -18,14 +18,18 @@ import json
 import os
 import shutil
 import stat
-import threading
 from pathlib import Path, PurePosixPath
 
+from cofabriq.files import holding
 from cofabriq.git import AS_COFABRIQ, git, tracked
 
-# git keeps worktree bookkeeping in the clone's .git: parallel runs (eval)
-# add and remove their worktrees one at a time
-_worktrees = threading.Lock()
+
+def clone_lock(clone: Path) -> Path:
+    """Held alone by whatever moves or registers in a clone (a fetch and
+    checkout, a worktree added or removed): git keeps worktree bookkeeping
+    in the clone's .git, and two processes (a flow started from the
+    browser, an eval in a terminal) would else collide in it."""
+    return clone.with_name(f"{clone.name}.lock")
 
 
 class UnsafePath(Exception):
@@ -99,12 +103,12 @@ def add_worktree(clone: Path, path: Path, commit: str) -> None:
     same path is removed first)."""
     remove_worktree(clone, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _worktrees:
+    with holding(clone_lock(clone), alone=True):
         git(clone, "worktree", "add", "-q", "--detach", str(path.resolve()), commit)
 
 
 def remove_worktree(clone: Path, path: Path) -> None:
-    with _worktrees:
+    with holding(clone_lock(clone), alone=True):
         if path.exists():
             git(clone, "worktree", "remove", "--force", str(path.resolve()))
         git(clone, "worktree", "prune")

@@ -2,11 +2,13 @@ from pathlib import Path
 
 from cofabriq.eval.gate import GateCase
 from cofabriq.eval.review import Kind
-from cofabriq.loop.gate import Gated, quoted, review_gate
+from cofabriq.loop.engine import AgentRun
+from cofabriq.loop.gate import Gated, quoted, review_gate, to_prove
 from cofabriq.loop.pr import Risk, render
 from cofabriq.loop.refine import Spec
+from cofabriq.loop.review import Review
 from cofabriq.loop.run import CheckResult, LoopResult, run_loop
-from tests.builders import AGENT_RULES, REPRO, setup
+from tests.builders import AGENT_RULES, REPRO, reviewed, setup
 from tests.fakes import HostSandbox, Reviews, Script, both, write
 from tests.gitrepo import git
 
@@ -199,6 +201,20 @@ def test_a_concern_is_proven_when_the_reviewer_asks_for_changes(
     assert got.status == "approved"
     assert [p.finding.severity for p in got.rounds[0].proofs] == ["concern"]
     assert got.rounds[0].proofs[0].proven and got.rounds[0].attempts[-1].green
+
+
+def test_a_round_pays_proofs_for_three_claims_blockers_first() -> None:
+    concerns = [CONCERN | {"text": f"c{n}"} for n in range(4)]
+    blockers = [BLOCKER | {"text": f"b{n}"} for n in range(2)]
+    rv = Review(
+        reviewed=reviewed(
+            verdict="request_changes", findings=[*concerns, NIT, *blockers]
+        ),
+        approved=False,
+        unknown_paths=[],
+        run=AgentRun(output={}, model="m", cost_usd=0.0, turns=1, latency_ms=1),
+    )
+    assert [f.text for f in to_prove(rv)] == ["b0", "b1", "c0"]
 
 
 def test_an_approving_reviews_concerns_stay_notes(tmp_path: Path) -> None:

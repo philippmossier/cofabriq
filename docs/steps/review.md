@@ -14,6 +14,10 @@ runs. Unproven, it is listed at the top of the PR, which still opens (ADR-008).
 Before any review is paid for, the target's declared invariant (the sentinel)
 is checked in code; a violation blocks.
 
+A round pays proofs for at most three claims, blockers first. A stop or a spent
+budget mid-gate is no verdict: the gate ends `unproven` and the last green
+change is still handed back.
+
 ## Code
 
 `cofabriq.loop.gate.review_gate`

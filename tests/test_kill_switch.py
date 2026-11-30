@@ -128,6 +128,35 @@ def test_a_failed_run_still_counts_against_the_budget(tmp_path: Path) -> None:
     assert guard.spent_usd == 0.7
 
 
+def test_a_timed_out_run_is_a_failed_attempt_charged_its_cap(tmp_path: Path) -> None:
+    # uncaught, a timeout crashed the step mid-edit, and a resume took the
+    # half-edited tree as its start
+    script = tmp_path / "claude"
+    script.write_text("#!/bin/sh\nsleep 5\n")
+    script.chmod(0o755)
+    guard = Guard(3.0)
+    a = ClaudeCode(
+        auth=ApiKey("k"),
+        binary=str(script),
+        stop_file=tmp_path / "S",
+        timeout_s=0.3,
+        budget_usd=0.8,
+    )
+    with pytest.raises(AgentError, match="timed out") as caught:
+        Guarded(a, guard)("p", SCHEMA, tmp_path)
+    assert caught.value.cost_usd == 0.8 and guard.spent_usd == 0.8
+
+
+def test_what_was_spent_survives_a_cut_off_step(tmp_path: Path) -> None:
+    ledger = tmp_path / "flow.spent.json"
+    first = Guard(3.0, spent_usd=0.5)  # 0.5 in the last checkpoint
+    first.track(ledger)
+    first.add(1.2)  # then the process dies before the step's checkpoint
+    resumed = Guard(3.0, spent_usd=0.5)  # the checkpoint still says 0.5
+    resumed.track(ledger)
+    assert resumed.spent_usd == pytest.approx(1.7)  # type: ignore[reportUnknownMemberType]
+
+
 def test_a_halted_run_never_shadows_an_older_result(tmp_path: Path) -> None:
     from cofabriq.eval.loop import Judged
     from cofabriq.eval.review import load_runs

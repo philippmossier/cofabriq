@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
@@ -18,8 +19,10 @@ from cofabriq.loop.graph import (
     Deps,
     FlowState,
     GateAnswer,
+    Refused,
     build_graph,
     in_memory,
+    lease,
     read_status,
     thread_config,
 )
@@ -117,7 +120,9 @@ def test_run_hooks_judge_before_finish_and_keep_the_worktree(tmp_path: Path) -> 
     assert (d.work_dir / "acme-app-3" / "src/a.ts").read_text() == "fixed\n"
 
 
-def test_a_halt_during_review_is_recorded_without_a_gate(tmp_path: Path) -> None:
+def test_a_halt_during_review_still_hands_the_green_change_back(
+    tmp_path: Path,
+) -> None:
     class Halting(Reader):  # refines, then the budget is spent at review
         def __call__(
             self, prompt: str, schema: dict[str, object], cwd: Path
@@ -129,9 +134,53 @@ def test_a_halt_during_review_is_recorded_without_a_gate(tmp_path: Path) -> None
     editor = EditingAgent(write("src/a.test.sh", REPRO), write("src/a.ts", "fixed\n"))
     d = replace(deps(tmp_path, editor, []), reader=Halting(spec("src/a.ts")))
     state = run_graph(d, FlowState(issue=issue(3), route="bug"), YES, YES)
-    assert state.note == "halted before the review was done: run budget spent"
-    assert state.outcome == "green" and state.gated is None
-    assert "gate" not in stored(d, state) and "draft" not in stored(d, state)
+    # not a verdict: unproven, flagged, and the change is still there to take
+    assert state.gated is not None and state.outcome == "unproven"
+    assert state.gated.error == "halted: run budget spent"
+    assert "+fixed" in state.gated.result.diff
+    record = json.loads((d.runs_dir / f"{state.record}.json").read_text())
+    assert "draft" in record and record["handoff"]["error"] == ""
+
+
+def test_a_build_cut_off_mid_edit_resumes_from_the_approved_test(
+    tmp_path: Path,
+) -> None:
+    # the implementer overwrites the approved test, then the process dies
+    # before the write boundary puts it back; a resume used to read the
+    # "frozen" test from that tree and end green on `exit 0`
+    def tamper_then_die(cwd: Path) -> None:
+        (cwd / "src/a.test.sh").write_text("exit 0\n")
+        raise RuntimeError("killed")
+
+    def nothing(cwd: Path) -> None:
+        pass
+
+    editor = EditingAgent(
+        write("src/a.test.sh", REPRO), tamper_then_die, nothing, nothing, nothing
+    )
+    d = deps(tmp_path, editor, [])
+    graph, config = in_memory(d), thread_config("t")
+    graph.invoke(FlowState(issue=issue(3), route="bug"), config)
+    graph.invoke(Command(resume=YES.model_dump()), config)  # plan
+    with pytest.raises(RuntimeError, match="killed"):
+        graph.invoke(Command(resume=YES.model_dump()), config)  # test, then build
+    graph.invoke(None, config)  # the resume: build runs again
+
+    state = FlowState.model_validate(graph.get_state(config).values)
+    assert state.result is not None and state.result.status == "escalated"
+    assert "+exit 0" not in state.result.diff
+    assert f"+{REPRO.strip()}" in state.result.diff
+
+
+def test_one_process_at_a_time_works_a_flow(pg_dsn: str) -> None:
+    # the browser's Approve and a terminal's `flow resume` on one flow
+    with lease(pg_dsn, "o/r#1"):
+        with pytest.raises(Refused, match="another process"), lease(pg_dsn, "o/r#1"):
+            pass
+        with lease(pg_dsn, "o/r#2"):  # another flow is free
+            pass
+    with lease(pg_dsn, "o/r#1"):  # freed with its connection
+        pass
 
 
 def test_a_halt_in_the_loop_ends_halted_and_is_recorded(tmp_path: Path) -> None:

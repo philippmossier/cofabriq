@@ -29,19 +29,23 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from cofabriq.git import git
 from cofabriq.issues.model import Source, ticket_key
 from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
-from cofabriq.loop.refine import FileChange, Route, Spec
+from cofabriq.loop.refine import FileChange, Route, Spec, head
 from cofabriq.loop.sandbox import Podman, Ran, Sandbox
 from cofabriq.loop.worktree import (
     UnsafePath,
     add_worktree,
     after_agent,
     changed_paths,
+    changed_since,
+    commit_layer,
     diff,
     place_planted,
     read_in,
     record_install,
+    reset_hard,
     restore,
 )
 from cofabriq.targets import repo_slug, target_table
@@ -564,6 +568,19 @@ class Progress(BaseModel):
     reproduced: list[Attempt] = []
     red: CheckResult | None = None
     status: Status | None = None
+    # the worktree's commit after setup: the run's change is measured from it
+    base: str = ""
+    # the approved test as a layer (`freeze`): the build starts from it and
+    # reads the test from it, never from a tree an agent edited before
+    frozen: str = ""
+
+
+def freeze(p: Progress, worktree: Path) -> Progress:
+    """The test as approved, committed: what every later step starts from.
+    Run again (a gate answered twice after a cut-off), it adds an empty
+    layer over the same tree."""
+    commit_layer(worktree, "the test")
+    return p.model_copy(update={"frozen": head(worktree)})
 
 
 def start_stage(
@@ -598,6 +615,7 @@ def start_stage(
         prepare(worktree)
     if repro_file is not None:
         place_planted(worktree, planted[0], repro_file)
+    p.base = head(worktree)  # after `prepare`, which may commit
     installed = install(rules, worktree, sandbox, planted)
     p.setup_s = round(time.perf_counter() - start, 1)
     if not installed.ok:
@@ -668,8 +686,12 @@ def build_stage(
     sandbox: Sandbox,
     instructions: str,
 ) -> list[Attempt]:
-    """3. the fix attempts against the red test, max MAX_ATTEMPTS."""
+    """3. the fix attempts against the red test, max MAX_ATTEMPTS. With
+    the test frozen, from that commit: a build cut off before (a killed
+    process) leaves edits that a rerun must not start from."""
     assert p.red is not None
+    if p.frozen:
+        reset_hard(worktree, p.frozen)
     return fix(
         spec=spec,
         rules=rules,
@@ -680,15 +702,18 @@ def build_stage(
         planted=p.planted,
         failed=[p.red],
         instructions=instructions,
+        frozen=p.frozen,
     )
 
 
 def pack(
     p: Progress, worktree: Path, status: Status, attempts: list[Attempt]
 ) -> LoopResult:
-    """The run's result: its final file list and diff (a planted repro
-    left out)."""
-    changed = [path for path in changed_paths(worktree) if path not in p.planted]
+    """The run's result: its final file list and diff against the
+    worktree's commit after setup, layers included (a planted repro left
+    out)."""
+    base = p.base or "HEAD"  # a run paused before `base` existed
+    changed = changed_since(worktree, base, p.planted)
     return LoopResult(
         repo=p.repo,
         number=p.number,
@@ -702,7 +727,7 @@ def pack(
         red=p.red,
         attempts=attempts,
         changed=changed,
-        diff=diff(worktree, p.planted) if changed else "",
+        diff=diff(worktree, p.planted, base) if changed else "",
     )
 
 
@@ -759,6 +784,7 @@ def run_loop(
         )
         if p.status is not None:
             return pack(p, worktree, p.status, [])
+        p = freeze(p, worktree)  # no gate here: the test as written is approved
         attempts = build_stage(
             p,
             spec=spec,
@@ -787,14 +813,19 @@ def fix(
     failed: list[CheckResult],
     instructions: str = INSTRUCTIONS,
     context: tuple[str, ...] = (),
+    frozen: str = "",
 ) -> list[Attempt]:
     """The implementer's attempts until repro and checks are green, at most
     MAX_ATTEMPTS: agent edits -> protected files and the repro put back ->
     checks. `failed`: what the first prompt shows (the red repro);
     `context`: more for every prompt, already fenced (the review gate's
-    findings)."""
+    findings). `frozen`: the commit the repro is read from (else the
+    worktree as it is now)."""
     repro_cmd = repro_command(rules, repro)
-    originals = {p: read_in(worktree, p) for p in repro}
+    if frozen:
+        originals = {p: git(worktree, "show", f"{frozen}:{p}").encode() for p in repro}
+    else:
+        originals = {p: read_in(worktree, p) for p in repro}
     attempts: list[Attempt] = []
     for n in range(1, MAX_ATTEMPTS + 1):
         current = diff(worktree, planted) if n > 1 else ""

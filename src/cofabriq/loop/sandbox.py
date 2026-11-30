@@ -24,14 +24,12 @@ install holds it alone, every other command shares it, so checks run side
 by side and never while a tool under them is replaced.
 """
 
-import fcntl
 import re
 import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -39,27 +37,13 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from cofabriq import tracing
+from cofabriq.files import holding
 from cofabriq.loop.worktree import UnsafePath, install_paths
 
 TAIL = 4000  # characters of output kept from a failing command
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # one folder per user, like the named volumes the locks guard
 LOCKS = Path(tempfile.gettempdir())
-
-
-@contextmanager
-def holding(lock: Path, *, alone: bool) -> Generator[None]:
-    """The block runs holding `lock`: `alone` waits until no one else holds
-    it and keeps everyone out; otherwise it is shared with others who
-    share. Across threads and processes (each `open` is its own holder);
-    the OS drops it when the holder dies."""
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX if alone else fcntl.LOCK_SH)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 class Ran(BaseModel):

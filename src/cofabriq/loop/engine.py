@@ -51,6 +51,7 @@ from typing import Protocol
 from pydantic import BaseModel, Field, ValidationError
 
 from cofabriq import tracing
+from cofabriq.files import write_atomic
 from cofabriq.git import base_commit, git, try_git
 
 READ_ONLY = ("Read", "Grep", "Glob")
@@ -192,16 +193,24 @@ class ClaudeCode:
                 tempfile.TemporaryDirectory(prefix="cofabriq-rules-") as kept,
             ):
                 rules = committed_rules(cwd, Path(kept))
-                done = subprocess.run(
-                    self.command(schema, cwd, rules),
-                    input=prompt,  # stdin: no argv size limit, not visible in `ps`
-                    capture_output=True,
-                    text=True,
-                    cwd=cwd,
-                    env=_env(self.auth, Path(config)),
-                    timeout=self.timeout_s,
-                    check=False,
-                )
+                try:
+                    done = subprocess.run(
+                        self.command(schema, cwd, rules),
+                        input=prompt,  # stdin: no argv size limit, not in `ps`
+                        capture_output=True,
+                        text=True,
+                        cwd=cwd,
+                        env=_env(self.auth, Path(config)),
+                        timeout=self.timeout_s,
+                        check=False,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    # a failed attempt like any other, not a crash mid-step
+                    # (a resume would then take the half-edited tree as its
+                    # start); what it cost is unknown, so its cap is charged
+                    tracing.agent_ran(span, self.model, self.budget_usd, 0)
+                    why = f"claude timed out after {self.timeout_s:.0f} s"
+                    raise AgentError(why, self.budget_usd) from exc
             latency_ms = round((time.perf_counter() - start) * 1000)
             try:
                 run = parse(done.stdout, done.stderr, latency_ms)
@@ -315,7 +324,19 @@ class Guard:
     def __init__(self, budget_usd: float, spent_usd: float = 0.0) -> None:
         self.budget_usd = budget_usd
         self.spent_usd = spent_usd  # a resumed run starts where it stopped
+        self.ledger: Path | None = None
         self._lock = threading.Lock()
+
+    def track(self, ledger: Path) -> None:
+        """From here on every cost is written to `ledger` as it is spent, and
+        what it holds already counts: a checkpoint keeps the spending only
+        when a step ends, and a step cut off mid-way (a killed process)
+        would else be paid again on resume, past the budget."""
+        with self._lock:
+            self.ledger = ledger
+            if ledger.is_file():
+                kept = float(json.loads(ledger.read_text("utf-8"))["spent_usd"])
+                self.spent_usd = max(self.spent_usd, kept)
 
     def remaining(self) -> float:
         with self._lock:
@@ -324,6 +345,9 @@ class Guard:
     def add(self, cost_usd: float) -> None:
         with self._lock:
             self.spent_usd += cost_usd
+            if self.ledger is not None:
+                data = json.dumps({"spent_usd": self.spent_usd})
+                write_atomic(self.ledger, data.encode())
 
 
 @dataclass(frozen=True)

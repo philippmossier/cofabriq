@@ -40,7 +40,7 @@ from cofabriq.loop.refine import (
 from cofabriq.loop.worktree import add_worktree, commit_layer
 from tests.builders import AGENT_RULES, issue, spec
 from tests.fakes import FakeAgent
-from tests.gitrepo import init_repo
+from tests.gitrepo import git, init_repo
 
 
 def test_prompt_fences_issue_and_drops_bot_comments() -> None:
@@ -65,7 +65,11 @@ def test_refine_checks_paths_against_the_commit(tmp_path: Path) -> None:
     assert [f.path for f in refined.spec.files] == ["src/a.ts", "src/ghost.ts"]
     assert refined.unknown_paths == ["src/ghost.ts", "src/new.test.ts"]
     assert len(refined.commit) == 40
-    assert agent.calls[0][1] == clone
+    # the agent read a worktree of its own at the commit (another start may
+    # move the clone meanwhile), gone afterwards
+    tree = agent.calls[0][1]
+    assert tree != clone and not tree.exists()
+    assert git(clone, "worktree", "list").count("\n") == 0  # the clone only
 
 
 def test_command_is_read_only_and_bare() -> None:

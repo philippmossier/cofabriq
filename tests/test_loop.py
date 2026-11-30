@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from cofabriq.eval.bugs import PlantedBug, load_bugs, planted_for
 from cofabriq.eval.loop import Judged, against_key, load_specs, score_bug, summarize
 from cofabriq.eval.triage import load_seed
+from cofabriq.files import holding
 from cofabriq.loop.engine import AgentRun, ApiKey, ClaudeCode
 from cofabriq.loop.run import (
     NOT_RED,
@@ -21,7 +22,7 @@ from cofabriq.loop.run import (
     reproduce_prompt,
     run_loop,
 )
-from cofabriq.loop.sandbox import Podman, Ran, holding, run_command, tail
+from cofabriq.loop.sandbox import Podman, Ran, run_command, tail
 from cofabriq.loop.worktree import add_worktree, record_install, remove_worktree
 from tests.builders import AGENT_RULES, REPRO, RULES, loop_result, setup, spec
 from tests.fakes import Edit, EditingAgent, HostSandbox, both, loop, write

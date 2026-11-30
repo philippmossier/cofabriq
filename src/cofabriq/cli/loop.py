@@ -3,6 +3,8 @@ lessons, the kill switch, and the API the viewer and the browser gate use."""
 
 import json as json_mod
 import typing
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -371,6 +373,17 @@ def _flow_deps(target: str, spent_usd: float = 0.0) -> tuple[graph_mod.Deps, str
     return deps, settings.postgres_dsn
 
 
+@contextmanager
+def _leased(dsn: str, thread: str) -> Generator[None]:
+    """`graph_mod.lease` in the terminal: held elsewhere, it exits."""
+    try:
+        with graph_mod.lease(dsn, thread):
+            yield
+    except graph_mod.Refused as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+
 def _flow_report(graph: "CompiledStateGraph[graph_mod.FlowState]", thread: str) -> None:
     """Where the run stands: the gate it waits at, or how it ended."""
     found = graph_mod.read_status(graph, thread)
@@ -404,7 +417,7 @@ def flow_start(
     issue = _prepared(target, _key(key), steps)
     deps, dsn = _flow_deps(target)
     thread = graph_mod.thread_id(issue.repo, issue.key)
-    with graph_mod.compiled(deps, dsn) as graph:
+    with _leased(dsn, thread), graph_mod.compiled(deps, dsn) as graph:
         earlier = ""
         if (found := graph_mod.read_status(graph, thread)) is not None:
             if not restart:
@@ -438,7 +451,7 @@ def flow_resume(
         found = graph_mod.read_status(graph, thread)
     spent = found.state.spent_usd if found else 0.0
     deps, dsn = _flow_deps(target, spent)
-    with graph_mod.compiled(deps, dsn) as graph:
+    with _leased(dsn, thread), graph_mod.compiled(deps, dsn) as graph:
         if not graph.get_state(config).next:
             typer.echo(f"{thread} waits at no gate", err=True)
             raise typer.Exit(code=1)
