@@ -4,6 +4,63 @@ Every retrieval or agent change gets a number. The 0.2 loop is measured on
 bugs planted in a demo app (truth by construction), triage on real issue
 histories (frozen snapshots).
 
+## After 0.9: firmer judges, intervals, base rates
+
+The numbers below were measured again with a stricter judge, each rate with
+its Wilson 95% interval, and the triage precisions also at the rate the store
+really has.
+
+| | Before | Now |
+| --- | --- | --- |
+| loop, 10 planted logic bugs | 10/10, all first try (planted test only) | 30/30 over 3 rounds [0.89, 1.00], all first try, $0.12 per bug (S 15/15, M 12/12, L 3/3); judged by the planted test and every known hole |
+| stored right fixes against the known holes (11 tests, 8 bugs) | - | 0/8 fail one [0.00, 0.32] |
+| wrong set, provably wrong | at 0.6 the planted test alone passed 9 of 10 deliberately wrong fixes | 10/10 provably wrong: 6 by known holes, 4 by fresh witnesses (4/4 confirmed) |
+| review gate, right fixes published | 10/10 (the set it was tuned on) | 10/10 [0.72, 1.00] |
+| review gate, wrong fixes blocked or repaired | 8/8 (the set it was tuned on) | 10/10 [0.72, 1.00]: 10 repaired, 0 blocked, 0 leaked [0.00, 0.28]; 20 proof tests, 90% valid; $0.27 per case |
+| missing-info card, held-out split | precision 0.79 (balanced set) | 0.79 balanced, 0.53 at the store's 23% info-needed rate, recall 0.37 |
+| duplicate verdict, vscode, strict / cluster | precision 0.41 / 0.51 (balanced set) | 0.41 / 0.51 balanced, 0.14 / 0.17 at the store's 11% duplicate rate |
+| 5 bugs planted in cofabriq, agent without the target's CLAUDE.md | with it: 5/5, 4 first try | refine names the cause file first 5/5; resolved 5/5 [0.57, 1.00], 4 first try |
+
+The gate run: `data/runs/gate-20261130T220422.json` on the frozen
+`evals/cases-playground-0.9.json`, 10 right and 10 wrong fixes the gate was
+never tuned on. Every wrong fix got a proven finding in the first review, was
+fixed against its proof test and published right by the judge. One of them
+(`too-slow-suggests-lighter`) ended `unproven`: its proof test assumed a q4
+weight format for a test profile that uses q4f16, so it was red with the
+reference fix too (invalid); the implementer made it pass by editing that
+fixture, and the second review's blocker on the fixture edit had no test to
+prove it. The code is right by the judge, but the published change carries a
+fixture edit nobody asked for.
+
+How the numbers are made now:
+
+- Every rate carries its Wilson 95% interval (`eval/stats.py`); 10/10 is
+  [0.72, 1.00], not 100%.
+- The judge is the planted test plus the bug's known holes: every test that
+  was red on a wrong fix and green with the reference fix, from confirmed
+  witnesses and valid proofs. A right fix that fails a hole is not right.
+- The review and gate evals replay a frozen case list in `evals/` (each
+  case's file and spec hash); a gone file or a changed spec is refused.
+- A run carries its spec, so a replay reviews against the spec the fix was
+  built from.
+- A gate case that never got a review (a usage limit, an agent error) counts
+  as failed, not skipped.
+- Triage precision is also given at the store's base rate
+  (`readiness.base_rate`, `dedupe.base_rate`), next to the balanced set's.
+
+What they don't say:
+
+- One model in every role: implementer, wrong-maker, witness, reviewer.
+- The new wrong set comes from the same wrong-maker prompt on the same 10
+  bugs, so it is not independent of the set the gate was tuned on, and a
+  wrong diagnosis in the spec can't occur in it (the spec is the approved
+  one).
+- k=3 measures run-to-run variance on the same 10 bugs, not a broader set.
+- The ablation withheld only the target's CLAUDE.md; docstrings and `docs/`
+  stayed in the worktree.
+- Precision at the base rate is a best case: the readiness set's negatives
+  are fixed bugs, easier than a typical issue.
+
 ## 0.9: your own repo, proposed and proven
 
 `repo add` proposes `[loop]` for a repo it has never seen; `repo check`
@@ -516,8 +573,10 @@ before scoring; 200 pairs and 200 non-duplicates sampled with a fixed seed.
 | `unsure` (abstained), of which right         | -                   | 88, 11 (cluster) |
 | cost / median latency per issue              | embedding only      | $0.00073 / 1.9 s |
 
-What it says: about half of the `duplicate_of` calls are right, so the
-verdict is a suggestion for the dev, never an action. Of the 136 calls, 32
+What it says: about half of the `duplicate_of` calls are right (on the
+balanced set; at the store's 11% duplicate rate it is 0.14 strict, 0.17
+cluster, see [After 0.9](#after-09-firmer-judges-intervals-base-rates)), so
+the verdict is a suggestion for the dev, never an action. Of the 136 calls, 32
 hit a provable non-duplicate, and only 1 of those shares a fix with its
 target. Most are a narrow follow-up called a duplicate of the broader
 feature issue ("Fine tune `clear` alert" vs "Alert screen reader users that

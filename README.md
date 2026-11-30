@@ -5,7 +5,7 @@
 From a GitHub issue to a reviewed draft PR, with you approving the two
 decisions that matter. A tool devs point at their repo, not a review queue.
 
-<img src="docs/demo/flow.png" width="820" alt="The flow: issue, plan (you approve), failing test (you approve), fix in a sandbox, review, draft PR. 10/10 planted bugs fixed, 8/8 wrong fixes caught, about $0.35 per bug">
+<img src="docs/demo/flow.png" width="820" alt="The flow: issue, plan (you approve), failing test (you approve), fix in a sandbox, review, draft PR. 10/10 planted bugs fixed, 10/10 wrong fixes it was never tuned on caught and repaired, about $0.35 per bug">
 
 You approve the plan and the failing test, an agent fixes the code in a
 sandbox, and a second agent reviews it. You get a draft PR and nothing is
@@ -147,16 +147,19 @@ removed on purpose.
 
 | | |
 | --- | --- |
-| logic bugs fixed, with the agent's own failing test first | 10/10, all on the first try |
+| logic bugs fixed, with the agent's own failing test first | 30/30 over 3 rounds [0.89, 1.00], all on the first try |
 | UI bugs fixed, with the agent's own browser test first | 12/12, 11 on the first try |
 | features built against a frozen acceptance test | 9/9, all on the first try |
 | features whose original (hidden) tests pass on the result | 9/9 |
-| right fixes let through by the review gate | 10/10 |
-| wrong fixes caught by the review gate and repaired before the PR | 8/8 |
+| right fixes let through by the review gate | 10/10 [0.72, 1.00] |
+| wrong fixes caught by the review gate and repaired before the PR | 10/10 [0.72, 1.00] |
 | cost per bug or feature, end to end | about $0.20-0.35 |
 
 The wrong fixes were written wrong on purpose (an agent told to make a
-plausible but wrong fix), since the loop itself made none. Early and easy:
+plausible but wrong fix), since the loop itself made none, and the gate was
+never tuned on them (the earlier 8/8 was on the set it was tuned on). A fix
+counts as right only when the planted test and every known hole pass.
+Brackets are Wilson 95% intervals. Early and easy:
 small changes in a small repo, one model in every role. Of the 12 browser
 tests, 3 also needed a neighbouring planted bug fixed, and the agent fixed
 it on the way. Details and caveats: [docs/evals.md](docs/evals.md).
