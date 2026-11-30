@@ -118,7 +118,7 @@ graph LR
 | --- | --- | --- |
 | `data/issues/` | `fetch-issues`, `triage`, `run` | GitHub issues as JSON |
 | `data/clones/` | `refine`, `run` | full clones of the targets (cofabriq's cache) |
-| `data/work/` | the loop | one git worktree per run, removed afterwards |
+| `~/.cache/cofabriq/work/` (`WORK_DIR`) | the loop | one git worktree per run, removed afterwards; outside the repo, away from the eval answer keys |
 | `data/refine/` | `eval refine` | specs (`eval-*` bugs, `features-*` features and hard bugs) |
 | `data/runs/` | `run`, flows, evals | run records, PR bodies (`*.pr.md`), screenshots (`<run>/`) |
 | `data/verdicts/`, `data/rerank/` | `eval dedupe`, `triage` | cached duplicate verdicts and reranked candidate lists |

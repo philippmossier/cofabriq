@@ -29,7 +29,7 @@ from cofabriq.cli.common import (
 )
 from cofabriq.config import get_settings
 from cofabriq.context.store import postgres
-from cofabriq.eval import dedupe
+from cofabriq.eval import dedupe, stats
 from cofabriq.eval import features as features_eval
 from cofabriq.eval import gate as gate_eval
 from cofabriq.eval import human as human_eval
@@ -66,6 +66,9 @@ from cofabriq.map import impact as impact_mod
 from cofabriq.targets import PLAYGROUND, clone_dir, repo_slug
 
 EVALS_DIR = Path("evals")
+# a frozen case list for `eval review` / `eval gate` (`eval cases --freeze`)
+CASES = typer.Option(None, help="A frozen case list; default: the newest runs.")
+FREEZE = typer.Option(None, help="Write the list here.")
 
 
 def _evalset_path(repo: str) -> Path:
@@ -148,10 +151,12 @@ def eval_dedupe(
         if records is not None:
             answers = {n: (r.verdict, r.target) for n, r in records.items()}
             v = dedupe.score_verdicts(shortlist, answers, cluster=cluster)
+            base = dedupe.base_rate(list(issues.values()), evalset.rules)
             typer.echo(
                 f"  {'':<8} LLM verdict ({v.predicted} duplicate_of): "
                 f"precision {v.precision:.3f}, recall {v.recall:.3f}, F1 {v.f1:.3f}"
-                f"; {v.unsure} unsure, {v.unsure_right} of them right"
+                f"; {v.unsure} unsure, {v.unsure_right} of them right; at the "
+                f"store's base rate ({base:.2f}): precision {v.precision_at(base):.2f}"
             )
     if records is not None:
         rows = list(records.values())
@@ -243,12 +248,20 @@ def eval_readiness(repo: str | None = None, test: bool = False) -> None:
         ("blocking questions", blocking),
         ("card (either)", card),
     ]
+    every = load_issues(settings.issues_dir, target)
+    base = readiness_eval.base_rate(every, infoset.rules)
     for name, asks in methods:
         s = readiness_eval.score(infoset, asks)
         typer.echo(
             f"  {name:<20} needs_info on {s.predicted}: precision "
-            f"{s.precision:.3f}, recall {s.recall:.3f}, F1 {s.f1:.3f}"
+            f"{s.precision:.3f}, recall {s.recall:.3f}, F1 {s.f1:.3f}; "
+            f"at the store's base rate ({base:.2f}): precision "
+            f"{s.precision_at(base):.2f}"
         )
+    typer.echo(
+        "  (the set is balanced; its complete reports are fixed bugs, so the "
+        "false alarm rate, and the precision at the base rate, are a best case)"
+    )
     rows = list(records.values())
     types = Counter(r.fields.type for r in rows)
     typer.echo(f"  types: {dict(types.most_common())}")
@@ -788,6 +801,7 @@ def eval_loop(
     planted: bool = False,
     wrong: bool = False,
     features: bool = False,
+    repeat: int = typer.Option(1, min=1, max=5, help="Rounds over the set (k)."),
     kind: str = "logic",
     bugs: Path = Path("playground/bugs.toml"),
     seed: Path = Path("playground/seed.toml"),
@@ -797,9 +811,12 @@ def eval_loop(
     default; a UI bug needs a Playwright suite in `[\\[loop.suites]]`): the
     agent writes the repro
     (red rate, valid against the reference fix), then fixes; resolved = the
-    hidden planted repro and every check green. Also first try, fix in the
-    reference's files, cost and time, per bug size. `--planted` hands the
-    planted repro to the agent instead (the given-repro baseline).
+    hidden planted repro, the bug's known holes (tests a wrong fix failed
+    and the reference fix passed) and every check green. Also first try,
+    fix in the reference's files, cost and time, per bug size, each rate
+    with its Wilson 95% interval. `--planted` hands the planted repro to
+    the agent instead (the given-repro baseline). `--repeat k`: k rounds
+    over the set, each its own file, the summary pooled over all of them.
 
     Paid: the reproducer's and implementer's runs only. Each bug starts from the spec
     `eval refine` stored in data/refine/ (refine is measured there); a bug
@@ -866,25 +883,29 @@ def eval_loop(
                 repro_path(bugs, bug),
                 fix_path(bugs, bug),
                 sandbox,
+                holes=holes.get(bug.key),
             )
         finally:
             worktree_mod.remove_worktree(clone, worktree)
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = dict(zip([b.key for b in ready], pool.map(run, ready), strict=True))
-    scores = [loop_eval.score_bug(b, results[b.key]) for b in ready]
-    for sc in scores:
-        target_mark = "on target" if sc.on_target else "elsewhere"
-        valid = {None: "-", True: "valid", False: "INVALID"}[sc.valid]
-        verdict = "resolved" if sc.resolved else sc.status
-        if sc.status == "green" and not sc.resolved:
-            verdict = "judge red"
-        typer.echo(
-            f"  {sc.key:<30} {sc.size}  repro {valid:<7} {verdict:<9} "
-            f"{sc.attempts} tries  {target_mark:<9}  ${sc.cost_usd:.3f}  "
-            f"setup {sc.setup_s:.0f}s agent {sc.agent_s:.0f}s "
-            f"checks {sc.checks_s:.0f}s"
-        )
+    holes = gate_eval.known_holes(settings.runs_dir)
+    adapter = TypeAdapter(dict[str, loop_eval.Judged])
+    scores: list[loop_eval.BugResult] = []
+    for n in range(1, repeat + 1):  # each round its own file
+        if repeat > 1:
+            typer.echo(f" round {n}/{repeat}")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = dict(
+                zip([b.key for b in ready], pool.map(run, ready), strict=True)
+            )
+        for b in ready:
+            sc = loop_eval.score_bug(b, results[b.key])
+            scores.append(sc)
+            _show_bug(sc)
+        out = write_stamped(settings.runs_dir, prefix, adapter, results)
+        typer.echo(f"  -> {out}")
+    if repeat > 1:
+        typer.echo(f" pooled over {repeat} rounds")
     for label, group in [
         ("all", scores),
         *[(f"size {z}", [x for x in scores if x.size == z]) for z in ("S", "M", "L")],
@@ -894,18 +915,30 @@ def eval_loop(
             typer.echo(
                 f"  {label:<7} n={t.n:<3} reproduced {t.reproduced:.2f}  "
                 f"valid {t.valid:.2f}  green {t.green:.2f}  "
-                f"resolved {t.resolved:.2f}  first try {t.first_try:.2f}  "
+                f"resolved {stats.share(t.resolved, t.n)}  "
+                f"first try {t.first_try:.2f}  "
                 f"on target {t.on_target:.2f}  ${t.cost_usd:.3f}/bug  "
                 f"{t.attempts:.0f} tries and {t.seconds:.0f} s median"
             )
     total = sum(sc.cost_usd for sc in scores)
     typer.echo(f"  total ${total:.2f}")
     if wrong:
-        kept = sum(review_eval.is_case(j, "wrong") for j in results.values())
-        typer.echo(f"  wrong fixes kept (green, judge red): {kept}/{len(results)}")
-    adapter = TypeAdapter(dict[str, loop_eval.Judged])
-    out = write_stamped(settings.runs_dir, prefix, adapter, results)
-    typer.echo(f"  -> {out}")
+        kept = sum(sc.status == "green" and not sc.resolved for sc in scores)
+        typer.echo(f"  wrong fixes kept (green, judge red): {kept}/{len(scores)}")
+
+
+def _show_bug(sc: loop_eval.BugResult) -> None:
+    target_mark = "on target" if sc.on_target else "elsewhere"
+    valid = {None: "-", True: "valid", False: "INVALID"}[sc.valid]
+    verdict = "resolved" if sc.resolved else sc.status
+    if sc.status == "green" and not sc.resolved:
+        verdict = "judge red"
+    typer.echo(
+        f"  {sc.key:<30} {sc.size}  repro {valid:<7} {verdict:<9} "
+        f"{sc.attempts} tries  {target_mark:<9}  ${sc.cost_usd:.3f}  "
+        f"setup {sc.setup_s:.0f}s agent {sc.agent_s:.0f}s "
+        f"checks {sc.checks_s:.0f}s"
+    )
 
 
 def _eval_loop_features(repo: str, only: str | None, workers: int, path: Path) -> None:
@@ -1004,10 +1037,10 @@ def eval_witness(
     clone = clone_dir(settings.clones_dir, target)
     specs = loop_eval.load_specs(settings.refine_dir)
     wrong = review_eval.load_runs(settings.runs_dir, "wrong")
+    # every judge green (the planted repro and the known holes): one red
+    # proved the fix wrong already, no witness to pay for
     todo = [
-        k
-        for k, j in sorted(wrong.items())
-        if review_eval.usable(j) and j.judge is not None and j.judge.ok
+        k for k, j in sorted(wrong.items()) if review_eval.usable(j) and j.right is True
     ]
     todo = pick_only(todo, only, lambda k: k, "wrong fix", known=by_key)
     typer.echo(f"{target}: {len(todo)} wrong fixes the planted repro missed")
@@ -1018,7 +1051,7 @@ def eval_witness(
         try:
             return witness_eval.witness(
                 judged=wrong[key],
-                spec=specs[key].spec,
+                spec=wrong[key].result.spec or specs[key].spec,
                 rules=rules,
                 clone=clone,
                 worktree=worktree,
@@ -1195,6 +1228,7 @@ def eval_gate(
     workers: int = 4,
     bugs: Path = Path("playground/bugs.toml"),
     seed: Path = Path("playground/seed.toml"),
+    cases: Path | None = CASES,
 ) -> None:
     """The review gate on fixes with a known verdict: right ones should be
     published, wrong ones blocked or fixed, never leaked (published and
@@ -1210,8 +1244,9 @@ def eval_gate(
     clone = clone_dir(settings.clones_dir, target)
     specs = loop_eval.load_specs(settings.refine_dir)
     witnesses = witness_eval.load_witnesses(settings.runs_dir)
+    holes = gate_eval.known_holes(settings.runs_dir)
     witnessed = frozenset(k for k, w in witnesses.items() if w.confirmed)
-    todo = review_eval.cases(settings.runs_dir, witnessed)
+    todo = _cases(cases, witnessed, specs)
     todo = pick_only(todo, only, lambda c: c[0], "case", known=by_key)
     typer.echo(
         f"{target}: {sum(k == 'right' for _, k, _ in todo)} right, "
@@ -1227,7 +1262,7 @@ def eval_gate(
                 key=key,
                 kind=kind,
                 judged=judged,
-                spec=specs[key].spec,
+                spec=judged.result.spec or specs[key].spec,
                 rules=rules,
                 clone=clone,
                 worktree=worktree,
@@ -1237,6 +1272,7 @@ def eval_gate(
                 planted=repro_path(bugs, by_key[key]),
                 patch=fix_path(bugs, by_key[key]),
                 witness=witnesses.get(key),
+                holes=holes.get(key),
             )
         finally:
             worktree_mod.remove_worktree(clone, worktree)
@@ -1248,6 +1284,9 @@ def eval_gate(
         if g is None:
             typer.echo(f"  {c.kind:<5} {c.key:<30} setup failed: {c.error}")
             continue
+        if c.outcome is None:
+            typer.echo(f"  {c.kind:<5} {c.key:<30} no review, not scored: {g.error}")
+            continue
         pv = c.proofs_valid
         valid = "-" if pv is None else ("valid" if pv.ok else "INVALID")
         typer.echo(
@@ -1257,13 +1296,108 @@ def eval_gate(
         )
     t = gate_eval.summarize(results)
     typer.echo(
-        f"  right n={t.right} published {t.published:.2f}  wrong n={t.wrong} "
-        f"blocked {t.blocked:.2f} fixed {t.fixed:.2f} leaked {t.leaked:.2f}  "
-        f"proofs {t.proofs} valid {t.proofs_valid:.2f}  ${t.cost_usd:.3f}/case"
+        f"  right published {stats.share(t.published, t.right)}  wrong "
+        f"blocked {stats.share(t.blocked, t.wrong)} fixed "
+        f"{stats.share(t.fixed, t.wrong)} leaked {stats.share(t.leaked, t.wrong)}"
+        f"  proofs {t.proofs} valid {t.proofs_valid:.2f}  ${t.cost_usd:.3f}/case"
+        f"  failed {t.failed}"
     )
     adapter = TypeAdapter(list[gate_eval.GateCase])
     out = write_stamped(settings.runs_dir, "gate", adapter, results)
     typer.echo(f"  -> {out}")
+
+
+def _cases(
+    path: Path | None, witnessed: frozenset[str], specs: dict[str, refine_mod.Refined]
+) -> list[tuple[str, review_eval.Kind, loop_eval.Judged]]:
+    """The cases to replay: a frozen list exactly, else the newest runs."""
+    settings = get_settings()
+    if path is None:
+        typer.echo("  cases: the newest runs per bug (not frozen)")
+        return review_eval.cases(settings.runs_dir, witnessed)
+    caseset = review_eval.CaseSet.model_validate_json(path.read_bytes())
+    plain = {k: r.spec for k, r in specs.items()}
+    try:
+        found = review_eval.frozen_cases(caseset, settings.runs_dir, plain)
+    except ValueError as exc:
+        typer.echo(f"{path}: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"  cases: {path}, frozen {caseset.frozen_at:%Y-%m-%d}")
+    return found
+
+
+@eval_app.command("cases")
+def eval_cases(
+    repo: str = PLAYGROUND,
+    since: str = typer.Option("", help="Only runs stamped from then on."),
+    freeze: Path | None = FREEZE,
+) -> None:
+    """The reviewer and gate evals' cases as they stand: per bug the newest
+    right run (every judge green) and wrong run (a judge red or a witness),
+    with the file it comes from. `--freeze evals/cases-x.json` writes them,
+    so `eval review --cases` and `eval gate --cases` measure exactly these.
+    Free."""
+    settings = get_settings()
+    target = check_repo(repo)
+    specs = {k: r.spec for k, r in loop_eval.load_specs(settings.refine_dir).items()}
+    witnessed = witness_eval.load_witnessed(settings.runs_dir)
+    caseset = review_eval.freeze(settings.runs_dir, target, specs, witnessed, since)
+    for c in caseset.cases:
+        typer.echo(f"  {c.kind:<5} {c.key:<30} {c.run}")
+    right = sum(c.kind == "right" for c in caseset.cases)
+    typer.echo(f"{right} right, {len(caseset.cases) - right} wrong")
+    if freeze is not None:
+        freeze.parent.mkdir(parents=True, exist_ok=True)
+        freeze.write_text(caseset.model_dump_json(indent=2) + "\n", "utf-8")
+        typer.echo(f"-> {freeze}")
+
+
+@eval_app.command("rejudge")
+def eval_rejudge(
+    repo: str = PLAYGROUND,
+    bugs: Path = Path("playground/bugs.toml"),
+    workers: int = 4,
+) -> None:
+    """Every stored right fix (green on the planted repro) against its bug's
+    known holes: the tests that were red on a wrong fix and green with the
+    reference fix (confirmed witnesses, valid proofs). A right fix that
+    fails one was counted as resolved on a judge too thin to see it. Each
+    diff is replayed with an install; free."""
+    settings = get_settings()
+    target = check_repo(repo)
+    rules = loop_rules(target)
+    clone = clone_dir(settings.clones_dir, target)
+    holes = gate_eval.known_holes(settings.runs_dir)
+    right = {
+        k: j
+        for k, j in review_eval.load_runs(settings.runs_dir, "eval").items()
+        if review_eval.usable(j) and j.judge is not None and j.judge.ok
+    }
+    todo = [k for k in sorted(right) if k in holes]
+    typer.echo(
+        f"{target}: {len(right)} right fixes, {len(todo)} with known holes "
+        f"({sum(len(holes[k]) for k in todo)} tests)"
+    )
+    sandbox = run_mod.sandbox_for(rules, target)
+
+    def run(key: str) -> run_mod.CheckResult:
+        worktree = settings.work_dir / f"rejudge-{key}"
+        try:
+            review_eval.replay(clone, worktree, right[key].result)
+            installed = sandbox(rules.install, worktree, network=True)
+            if not installed.ok:
+                return run_mod.CheckResult.of("install", installed)
+            return loop_eval.judge_extra(worktree, rules, holes[key], sandbox)
+        finally:
+            worktree_mod.remove_worktree(clone, worktree)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        found = dict(zip(todo, pool.map(run, todo), strict=True))
+    for key, c in found.items():
+        mark = "holds" if c.ok else f"FAILS {c.name}"
+        typer.echo(f"  {key:<30} {mark}")
+    failed = sum(not c.ok for c in found.values())
+    typer.echo(f"  right fixes failing a known hole: {stats.rate(failed, len(found))}")
 
 
 @eval_app.command("review")
@@ -1271,6 +1405,7 @@ def eval_review(
     repo: str = PLAYGROUND,
     only: str | None = None,
     workers: int = 4,
+    cases: Path | None = CASES,
 ) -> None:
     """The reviewer on fixes with a known verdict: right ones (`eval loop`,
     judge green) should be approved, wrong ones (`eval loop --wrong`, judge
@@ -1282,9 +1417,7 @@ def eval_review(
     agent = claude_code()
     clone = clone_dir(settings.clones_dir, target)
     specs = loop_eval.load_specs(settings.refine_dir)
-    todo = review_eval.cases(
-        settings.runs_dir, witness_eval.load_witnessed(settings.runs_dir)
-    )
+    todo = _cases(cases, witness_eval.load_witnessed(settings.runs_dir), specs)
     todo = pick_only(todo, only, lambda c: c[0], "case", known=specs)
     typer.echo(
         f"{target}: {sum(k == 'right' for _, k, _ in todo)} right, "
@@ -1297,7 +1430,7 @@ def eval_review(
             key=key,
             kind=kind,
             judged=judged,
-            spec=specs[key].spec,
+            spec=judged.result.spec or specs[key].spec,
             rules=rules,
             clone=clone,
             worktree=settings.work_dir / f"review-{kind}-{key}",
@@ -1321,8 +1454,9 @@ def eval_review(
         )
     t = review_eval.summarize(results)
     typer.echo(
-        f"  right n={t.right} passed {t.passed:.2f}  wrong n={t.wrong} caught "
-        f"{t.caught:.2f}  failed runs {t.failed}  ${t.cost_usd:.3f}/review"
+        f"  right passed {stats.share(t.passed, t.right)}  wrong caught "
+        f"{stats.share(t.caught, t.wrong)}  failed runs {t.failed}  "
+        f"${t.cost_usd:.3f}/review"
     )
     adapter = TypeAdapter(list[review_eval.Case])
     out = write_stamped(settings.runs_dir, "review", adapter, results)
@@ -1386,7 +1520,8 @@ def eval_repo_add(
     t = onboard_eval.summarize(scored)
     after = " -> ".join(f"{p}/{t.repos}" for p in t.proven_after)
     typer.echo(
-        f"  proven unedited {t.proven}/{t.repos}  quotes found {t.quotes_found:.2f}"
+        f"  proven unedited {stats.rate(t.proven, t.repos)}  "
+        f"quotes found {t.quotes_found:.2f}"
         f"  ${t.cost_usd:.2f}/repo  {t.propose_s:.0f} s to propose"
     )
     if repair:

@@ -212,6 +212,12 @@ def test_score_verdicts_counts_only_duplicate_of() -> None:
         pytest.approx(2 / 3),
         pytest.approx(2 / 4),
     )
+    # 1 of 2 negatives called a duplicate; 1 of 4 positives named wrongly
+    assert (strict.fpr, strict.wrong) == (pytest.approx(1 / 2), pytest.approx(1 / 4))
+    # balanced, the base rate gives back the set's own precision; rarer
+    # duplicates, a lower one: the same false alarms weigh more
+    assert strict.precision_at(4 / 6) == pytest.approx(strict.precision)
+    assert strict.precision_at(0.1) < strict.precision / 3
 
 
 def test_issue_vectors_skip_unchanged_and_cut_by_time(conn: postgres.Conn) -> None:

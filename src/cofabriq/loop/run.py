@@ -222,6 +222,9 @@ class LoopResult(BaseModel):
     attempts: list[Attempt]  # the implementer's
     changed: list[str]  # paths in the final diff (a planted repro excluded)
     diff: str
+    # the spec it ran against: an eval pairs a stored diff with this one,
+    # never with a newer spec for the same bug (older runs have none)
+    spec: Spec | None = None
 
     @property
     def key(self) -> str:
@@ -707,7 +710,11 @@ def build_stage(
 
 
 def pack(
-    p: Progress, worktree: Path, status: Status, attempts: list[Attempt]
+    p: Progress,
+    worktree: Path,
+    status: Status,
+    attempts: list[Attempt],
+    spec: Spec | None = None,
 ) -> LoopResult:
     """The run's result: its final file list and diff against the
     worktree's commit after setup, layers included (a planted repro left
@@ -728,6 +735,7 @@ def pack(
         attempts=attempts,
         changed=changed,
         diff=diff(worktree, p.planted, base) if changed else "",
+        spec=spec,
     )
 
 
@@ -771,7 +779,7 @@ def run_loop(
         prepare=prepare,
     )
     if p.status is not None:
-        return pack(p, worktree, p.status, [])
+        return pack(p, worktree, p.status, [], spec)
     try:
         p = test_stage(
             p,
@@ -783,7 +791,7 @@ def run_loop(
             route=route,
         )
         if p.status is not None:
-            return pack(p, worktree, p.status, [])
+            return pack(p, worktree, p.status, [], spec)
         p = freeze(p, worktree)  # no gate here: the test as written is approved
         attempts = build_stage(
             p,
@@ -796,9 +804,9 @@ def run_loop(
         )
     except Halted:  # the kill switch: what was done so far, no more agents
         p.red = None
-        return pack(p, worktree, "halted", [])
+        return pack(p, worktree, "halted", [], spec)
     status: Status = "green" if attempts[-1].green else "escalated"
-    return pack(p, worktree, status, attempts)
+    return pack(p, worktree, status, attempts, spec)
 
 
 def fix(

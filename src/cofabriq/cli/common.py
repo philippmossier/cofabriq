@@ -182,6 +182,7 @@ def claude_code() -> ClaudeCode:
         model=settings.agent_model,
         effort=settings.agent_effort,
         stop_file=settings.stop_file,
+        target_rules=settings.agent_target_rules,
     )
 
 

@@ -136,6 +136,7 @@ class ClaudeCode:
     timeout_s: float = 600
     binary: str = "claude"
     stop_file: Path = Path("data/STOP")
+    target_rules: bool = True  # the target's CLAUDE.md (off: an ablation)
 
     def editing(self, budget_usd: float) -> "ClaudeCode":
         """The same agent with Edit/Write (the implementer of the loop)."""
@@ -192,7 +193,7 @@ class ClaudeCode:
                 tempfile.TemporaryDirectory(prefix="cofabriq-claude-") as config,
                 tempfile.TemporaryDirectory(prefix="cofabriq-rules-") as kept,
             ):
-                rules = committed_rules(cwd, Path(kept))
+                rules = committed_rules(cwd, Path(kept)) if self.target_rules else None
                 try:
                     done = subprocess.run(
                         self.command(schema, cwd, rules),

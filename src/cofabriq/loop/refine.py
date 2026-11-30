@@ -433,7 +433,9 @@ def sync_clone(clone: Path, url: str, ref: str) -> str:
     clone.parent.mkdir(parents=True, exist_ok=True)
     with holding(clone_lock(clone), alone=True):
         if not (clone / ".git").is_dir():
-            git(Path.cwd(), "clone", "-q", url, str(clone))
+            # in the clone's folder, not wherever the process runs: that may
+            # be a worktree git refuses (`git.repo_env`), and clone needs none
+            git(clone.parent, "clone", "-q", url, str(clone.resolve()))
         git(clone, "fetch", "-q", url, ref)
         git(clone, "checkout", "-q", "--detach", "FETCH_HEAD")
         return head(clone)

@@ -37,8 +37,9 @@ def git_env() -> dict[str, str]:
 def repo_env(cwd: Path) -> dict[str, str]:
     """Where git looks for `cwd`'s repo, made explicit. A plain clone (a
     `.git` folder): only the ceiling, git never searches above `cwd` (a
-    worktree without its `.git` would else find cofabriq's own repo around
-    `data/work`). A worktree (a `.git` file): its gitdir too, once it is
+    worktree without its `.git` would else find whatever repo holds the
+    work dir, cofabriq's own when it is set inside it). A worktree (a `.git`
+    file): its gitdir too, once it is
     proven to be the clone's (`worktree_gitdir`)."""
     root = cwd.resolve()
     env = {"GIT_CEILING_DIRECTORIES": str(root.parent)}

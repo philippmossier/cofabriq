@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from cofabriq.eval.gate import GateCase
+from cofabriq.eval.gate import GateCase, summarize
 from cofabriq.eval.review import Kind
 from cofabriq.loop.engine import AgentRun
 from cofabriq.loop.gate import Gated, quoted, review_gate, to_prove
@@ -178,6 +178,17 @@ def test_gate_eval_outcomes() -> None:
     assert case("wrong", "blocked", False, True).outcome == "blocked"
     assert case("wrong", "unproven", True, True).outcome == "fixed"
     assert case("wrong", "approved", True, False).outcome == "leaked"  # witness red
+    # a known hole red on the final tree: still wrong, whatever the rest say
+    holes = CheckResult(name="holes", ok=False, seconds=0, output="")
+    hole = case("wrong", "unproven", True, True).model_copy(update={"holes": holes})
+    assert hole.outcome == "leaked"
+    # the reviewer never ran (a usage limit): no verdict, not a leak
+    limit = case("wrong", "unproven", True, None)
+    assert limit.gated is not None
+    limit.gated.error = "claude run failed: You've hit your 5-hour limit"
+    assert limit.outcome is None
+    t = summarize([limit, case("wrong", "blocked", False, True)])
+    assert (t.wrong, t.blocked, t.failed) == (1, 1.0, 1)
 
 
 CONCERN = BLOCKER | {"severity": "concern"}

@@ -586,7 +586,7 @@ def run(
     the result afterwards; `--planted` hands it to the agent instead.
     `--spec` takes a `refine --json` file instead of a new refine run (the
     dev may edit it); `--yes` skips the plan gate; `--keep` leaves the
-    worktree in data/work/. When green, a reviewer reads the change and the
+    worktree in WORK_DIR. When green, a reviewer reads the change and the
     PR body goes to data/runs/ with the result; `--apply` also pushes a new
     branch and opens a draft PR (playground only, GITHUB_WRITE_TOKEN).
     `--type` is the triage card's type: bug or feature (a feature spec

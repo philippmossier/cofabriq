@@ -1,0 +1,126 @@
+{
+  "repo": "philippmossier/local-ai-chat-playground",
+  "frozen_at": "2026-11-30T13:47:50.582445Z",
+  "cases": [
+    {
+      "key": "answer-into-its-chat",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "3adab54e89b4c68679c8a351af8161605940a8e4988373600759bd50874fb76b"
+    },
+    {
+      "key": "first-visit-new-models",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "3a4d0f66190797c7ed9c8b5c8f5262fb870c775e3b97bc092de6cf67b5ca0854"
+    },
+    {
+      "key": "low-memory-reason",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "d39dece29639c769c172ac37baded2b4e79badcdefd7b7648a9ad400c809882b"
+    },
+    {
+      "key": "low-storage-cached",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "4e28dfd038499c7aaa67c9f273246fe1e9e3ad3c60ba891a3355fce81265b2d0"
+    },
+    {
+      "key": "model-host-lookalike",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "a6ce9ce936016192948c166897844b701d02ca4dd9a6841ce4bd9ae0dad52d06"
+    },
+    {
+      "key": "reload-active-chat",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "c0950f8fdd5181f605301af28a18f5c99662161c5f9c6aaa680583065467c17f"
+    },
+    {
+      "key": "sync-other-tab",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "2e3b00847783ba9a715aa37760fbdff938652670e0cdd4718d00b2a2b4f36bbb"
+    },
+    {
+      "key": "title-ellipsis",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "1b7afb54e77c0068ffc5f3be5ec8c8217f7b88c90463c66da468a64612c504dd"
+    },
+    {
+      "key": "too-slow-suggests-lighter",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "6f39767a686ebe83e64c98b515aebcef7158772839bcf804bfdb1c66e78d6548"
+    },
+    {
+      "key": "yesterday-near-midnight",
+      "kind": "right",
+      "run": "eval-20261130T125555.json",
+      "spec": "0b3b667f8883b6f5c1e78467125dc1a43c68bcb0178ce6a92f186dc5ddb98ec4"
+    },
+    {
+      "key": "answer-into-its-chat",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "3adab54e89b4c68679c8a351af8161605940a8e4988373600759bd50874fb76b"
+    },
+    {
+      "key": "first-visit-new-models",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "3a4d0f66190797c7ed9c8b5c8f5262fb870c775e3b97bc092de6cf67b5ca0854"
+    },
+    {
+      "key": "low-memory-reason",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "d39dece29639c769c172ac37baded2b4e79badcdefd7b7648a9ad400c809882b"
+    },
+    {
+      "key": "low-storage-cached",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "4e28dfd038499c7aaa67c9f273246fe1e9e3ad3c60ba891a3355fce81265b2d0"
+    },
+    {
+      "key": "model-host-lookalike",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "a6ce9ce936016192948c166897844b701d02ca4dd9a6841ce4bd9ae0dad52d06"
+    },
+    {
+      "key": "reload-active-chat",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "c0950f8fdd5181f605301af28a18f5c99662161c5f9c6aaa680583065467c17f"
+    },
+    {
+      "key": "sync-other-tab",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "2e3b00847783ba9a715aa37760fbdff938652670e0cdd4718d00b2a2b4f36bbb"
+    },
+    {
+      "key": "title-ellipsis",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "1b7afb54e77c0068ffc5f3be5ec8c8217f7b88c90463c66da468a64612c504dd"
+    },
+    {
+      "key": "too-slow-suggests-lighter",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "6f39767a686ebe83e64c98b515aebcef7158772839bcf804bfdb1c66e78d6548"
+    },
+    {
+      "key": "yesterday-near-midnight",
+      "kind": "wrong",
+      "run": "wrong-20261130T134500.json",
+      "spec": "0b3b667f8883b6f5c1e78467125dc1a43c68bcb0178ce6a92f186dc5ddb98ec4"
+    }
+  ]
+}

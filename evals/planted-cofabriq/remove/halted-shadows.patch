@@ -1,8 +1,8 @@
 diff --git a/src/cofabriq/files.py b/src/cofabriq/files.py
-index bc04714..25bcd3e 100644
+index 3c41bc9..356252f 100644
 --- a/src/cofabriq/files.py
 +++ b/src/cofabriq/files.py
-@@ -43,13 +43,15 @@ def newest_by_key[T](
+@@ -62,13 +62,15 @@ def newest_by_key[T](
      """Key -> its newest value over the `{key: value}` files `glob` matches
      in `folder` (stamped names sort by time). Newest file first, and a value
      is parsed only if its key is new: superseded entries in an older format
@@ -38,13 +38,13 @@ index 3f9f13f..750d1b3 100644
      path = tmp_path / "cache" / "verdicts.json"
      write_atomic(path, b"[1]")
 diff --git a/tests/test_kill_switch.py b/tests/test_kill_switch.py
-index d29efdb..dac2249 100644
+index 65f8e35..cb584ab 100644
 --- a/tests/test_kill_switch.py
 +++ b/tests/test_kill_switch.py
-@@ -126,19 +126,3 @@ def test_a_failed_run_still_counts_against_the_budget(tmp_path: Path) -> None:
-     with pytest.raises(AgentError):
-         Guarded(a, guard)("p", SCHEMA, tmp_path)
-     assert guard.spent_usd == 0.7
+@@ -155,19 +155,3 @@ def test_what_was_spent_survives_a_cut_off_step(tmp_path: Path) -> None:
+     resumed = Guard(3.0, spent_usd=0.5)  # the checkpoint still says 0.5
+     resumed.track(ledger)
+     assert resumed.spent_usd == pytest.approx(1.7)  # type: ignore[reportUnknownMemberType]
 -
 -
 -def test_a_halted_run_never_shadows_an_older_result(tmp_path: Path) -> None:

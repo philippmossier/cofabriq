@@ -58,6 +58,7 @@ def newest_by_key[T](
     glob: str,
     adapter: TypeAdapter[T],
     keep: Callable[[T], bool] = lambda _: True,
+    source: dict[str, Path] | None = None,  # filled: key -> the file it came from
 ) -> dict[str, T]:
     """Key -> its newest value over the `{key: value}` files `glob` matches
     in `folder` (stamped names sort by time). Newest file first, and a value
@@ -72,4 +73,6 @@ def newest_by_key[T](
             value = adapter.validate_python(raw)
             if keep(value):
                 newest[key] = value
+                if source is not None:
+                    source[key] = path
     return newest

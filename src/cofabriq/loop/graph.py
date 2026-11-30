@@ -248,7 +248,8 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
     ) -> dict[str, object]:
         """An early end after setup, packed as `run_loop` packs it, so it
         is recorded too."""
-        result = pack(p, deps.worktree(s.issue), status, [])
+        spec = s.refined.spec if s.refined else None
+        result = pack(p, deps.worktree(s.issue), status, [], spec)
         return {"progress": p, "stage": stage, "note": note, "result": result}
 
     def refine(s: FlowState) -> dict[str, object]:
@@ -373,9 +374,10 @@ def build_graph(deps: Deps) -> StateGraph[FlowState]:
             )
         except Halted:
             p = s.progress.model_copy(update={"red": None})
-            return {"stage": "built", "result": pack(p, worktree, "halted", [])}
+            halted = pack(p, worktree, "halted", [], s.refined.spec)
+            return {"stage": "built", "result": halted}
         status: Status = "green" if attempts[-1].green else "escalated"
-        result = pack(s.progress, worktree, status, attempts)
+        result = pack(s.progress, worktree, status, attempts, s.refined.spec)
         commit_layer(worktree, "the change")
         built = refine_mod.head(worktree)
         return {"stage": "built", "result": result, "built": built}
