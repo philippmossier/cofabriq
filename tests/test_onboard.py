@@ -9,6 +9,7 @@ import pytest
 import tomli_w
 import typer
 
+from cofabriq import service
 from cofabriq.cli import common
 from cofabriq.config import Settings
 from cofabriq.loop import onboard
@@ -269,9 +270,9 @@ def test_run_and_flow_refuse_an_unproven_own_target(
 ) -> None:
     own(tmp_path, tomli_w.dumps({"loop": rules().model_dump(exclude_none=True)}))
     settings = Settings(targets_dir=tmp_path)
-    monkeypatch.setattr(common, "get_settings", lambda: settings)
+    monkeypatch.setattr(service, "get_settings", lambda: settings)
 
-    with pytest.raises(typer.Exit):
+    with pytest.raises(typer.Exit):  # the terminal's translation of the refusal
         common.loop_rules(REPO)
 
     assert "not checked yet: uv run cofabriq repo check" in capsys.readouterr().err
@@ -313,8 +314,14 @@ def test_an_edited_target_file_is_checked_before_it_is_saved(tmp_path: Path) -> 
         onboard.parse_target(edited(mine) + "[deploy]\nx = 1\n", REPO)
     with pytest.raises(ValueError, match="no \\[loop\\]"):
         onboard.parse_target('[risk]\nhigh = ["a"]\n', REPO)
-    with pytest.raises(ValueError, match="checks: Input should be a valid list"):
+    with pytest.raises(ValueError, match=r"loop\.checks: Input should be a valid list"):
         onboard.parse_target(edited(mine, checks="make test"), REPO)
+    # every table the loop reads, not only [loop]: a bad [risk] failed in
+    # `record`, after a paid run
+    with pytest.raises(ValueError, match=r"risk\.high: Input should be a valid list"):
+        onboard.parse_target(edited(mine) + '[risk]\nhigh = "core"\n', REPO)
+    # a shipped file's eval tables are their own modules' business
+    assert onboard.table_errors({"dedupe": {"x": 1}, "risk": {"high": ["a"]}}) == []
     # the file's name says which repo: [clone] can't point at another one
     with pytest.raises(ValueError, match="is not a clone of acme/other"):
         onboard.parse_target(edited(mine), "acme/other")

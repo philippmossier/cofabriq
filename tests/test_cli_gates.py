@@ -6,9 +6,11 @@ import io
 import pytest
 from typer.testing import CliRunner
 
+from cofabriq import service
 from cofabriq.cli import app
 from cofabriq.cli import loop as cli_loop
 from cofabriq.issues.model import Issue, IssueRef
+from cofabriq.steps import Steps
 from tests.builders import REPO, issue
 
 
@@ -36,13 +38,23 @@ def test_flow_start_refuses_a_blocked_ticket_before_refine(
     def unread(_: object) -> dict[IssueRef, Issue]:  # #2 unread: counts as open
         return {}
 
-    monkeypatch.setattr(cli_loop, "_refresh_issue", refresh)
-    monkeypatch.setattr(cli_loop, "_blocker_issues", unread)
+    def set_up(_: object) -> object:  # the target's [loop] is there
+        return None
+
+    monkeypatch.setattr(service, "loop_rules", set_up)
+    monkeypatch.setattr(service, "refresh_issue", refresh)
+    monkeypatch.setattr(service, "blocker_issues", unread)
 
     def no_clone(*_: object) -> str:
         raise AssertionError("refused before the clone is touched")
 
-    monkeypatch.setattr(cli_loop.refine_mod, "update_clone", no_clone)
+    monkeypatch.setattr(service.refine_mod, "update_clone", no_clone)
     out = CliRunner().invoke(app, ["flow", "start", "3", "--repo", REPO])
     assert out.exit_code == 1
     assert "#3 blocked by #2 (still open): start it once" in out.output
+
+
+def test_a_target_that_isnt_set_up_is_refused_first(tmp_path: object) -> None:
+    # the browser's Start got a CLI exit inside the request: a 500, `Exit: `
+    with pytest.raises(service.NotConfigured, match=r"no \[loop\]"):
+        service.prepare_start("acme/nothing-here", "1", Steps(None))

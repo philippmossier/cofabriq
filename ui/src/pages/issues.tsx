@@ -2,7 +2,8 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { Fragment, useState } from "react";
 import { type IssueRow, useFlowList, useIssue, useIssues, useRepos } from "@/api/generated";
-import { Loading } from "@/components/bits";
+import { Failed, Loading } from "@/components/bits";
+import { failure } from "@/lib/api-fetch";
 import { FlowState } from "@/components/flow-progress";
 import { IssueText } from "@/components/issue-text";
 import { StartFlow } from "@/components/start-flow";
@@ -24,12 +25,13 @@ import { useWriteToken } from "@/lib/token";
 
 /** Where a run starts: a repo's stored issues, each with a Start. */
 export function IssuesPage() {
-  const repos = useRepos({ query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const repos = useRepos();
   const asked = useSearch({ from: "/issues" }).repo;
   const [picked, setPicked] = useState<string | null>(null);
   const token = useWriteToken();
   if (repos.isPending) return <Loading what="repos" />;
-  const list = repos.data ?? [];
+  if (repos.isError) return <Failed what="the repos" error={repos.error} />;
+  const list = repos.data;
   if (list.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -90,7 +92,7 @@ export function IssuesPage() {
  * goes on until you answer. */
 function WaitingForYou() {
   const q = useFlowList({
-    query: { select: (r) => (r.status === 200 ? r.data.filter((f) => f.waiting && !f.running) : []) },
+    query: { select: (flows) => flows.filter((f) => f.waiting && !f.running) },
   });
   const waiting = q.data ?? [];
   if (waiting.length === 0) return null;
@@ -119,13 +121,14 @@ function WaitingForYou() {
 
 function IssueTable({ repo, canStart }: { repo: string; canStart: boolean }) {
   const [owner, name] = repo.split("/") as [string, string];
-  const q = useIssues(owner, name, { query: { select: (r) => (r.status === 200 ? r.data : []) } });
+  const q = useIssues(owner, name);
   const [search, setSearch] = useState("");
   const [closed, setClosed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   if (q.isPending) return <Loading what="issues" />;
+  if (q.isError) return <Failed what="the issues" error={q.error} />;
   const needle = search.trim().toLowerCase().replace(/^#/, "");
-  const rows = (q.data ?? []).filter(
+  const rows = q.data.filter(
     (i) =>
       (closed || i.state === "open") &&
       (!needle || i.ticket.toLowerCase() === needle || i.title.toLowerCase().includes(needle)),
@@ -252,9 +255,12 @@ function RunCell({ i, owner, name, canStart }: { i: IssueRow; owner: string; nam
 /** The issue's text as last fetched: enough to pick bug or feature, and to
  * see whether it says what is wrong before paying for a spec. */
 function Preview({ owner, name, i }: { owner: string; name: string; i: IssueRow }) {
-  const q = useIssue(owner, name, i.ticket, { query: { select: (r) => (r.status === 200 ? r.data : null) } });
+  const q = useIssue(owner, name, i.ticket);
   if (q.isPending) return <Loading what="the issue" />;
-  if (!q.data) return <p className="text-sm text-destructive">Not in the store any more.</p>;
+  if (q.isError) {
+    if (failure(q.error).status !== 404) return <Failed what="the issue" error={q.error} />;
+    return <p className="text-sm text-destructive">Not in the store any more.</p>;
+  }
   return (
     <div className="space-y-1 py-1">
       <IssueText body={q.data.body} />

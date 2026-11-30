@@ -140,7 +140,7 @@ function TakeIt({ h }: { h: HandoffView }) {
  * review, so it is the fallback for a run without steps. */
 function Cost({ t }: { t: RunTrace }) {
   const q = useTrace(t.trace, {
-    query: { enabled: !!t.trace, select: (r) => (r.status === 200 ? r.data.totals : null) },
+    query: { enabled: !!t.trace, select: (r) => r.totals },
   });
   if (q.data) {
     return (
@@ -164,9 +164,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /** A flow's run record as a result card, with the link to all of it. */
 export function FlowResult({ file, ticket }: { file: string; ticket: string }) {
-  const q = useRun(file, ticket, {
-    query: { select: (r) => (r.status === 200 ? r.data : null) },
-  });
+  const q = useRun(file, ticket);
   if (q.isPending) return <Loading what="the result" />;
   if (!q.data) return null;
   return (

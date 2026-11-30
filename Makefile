@@ -12,10 +12,11 @@ up:     ## start Postgres+pgvector, Neo4j and Jaeger in the background
 down:   ## stop containers (volumes kept)
 	podman compose down
 
-check:  ## lint, format check, typecheck, tests
+check:  ## lint, format check, typecheck, import layers, tests
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run pyright
+	uv run lint-imports --no-cache
 	uv run pytest
 	@if git diff --quiet HEAD -- ui src/cofabriq/serve.py; then \
 		echo "ui: unchanged, skipped"; else $(MAKE) check-ui; fi

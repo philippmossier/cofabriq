@@ -74,7 +74,7 @@ function current(steps: RunStep[]): RunStep[] {
 
 function NowRunning({ run }: { run: string }) {
   const q = useTrace(run, {
-    query: { select: (r) => (r.status === 200 ? r.data : null), refetchInterval: 1000 },
+    query: { refetchInterval: 1000 },
   });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

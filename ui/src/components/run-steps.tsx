@@ -4,12 +4,13 @@ import {
   type Code,
   type RunStep,
   type StepDoc,
-  type traceResponse,
+  type StepTree,
   usePayload,
   useStepDocs,
   useTrace,
 } from "@/api/generated";
-import { Loading, Pre } from "@/components/bits";
+import { Failed, Loading, Pre } from "@/components/bits";
+import { failure } from "@/lib/api-fetch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { duration, usd } from "@/lib/format";
@@ -43,19 +44,20 @@ export function RunSteps({ run, live = false }: { run: string; live?: boolean })
   const [level, setLevel] = useState<Level>("steps");
   const q = useTrace(run, {
     query: {
-      select: (r) => (r.status === 200 ? r.data : null),
       refetchInterval: (query) => {
-        const r: traceResponse | undefined = query.state.data;
-        return live || (r?.status === 200 && running(r.data.steps)) ? POLL_MS : false;
+        const tree: StepTree | undefined = query.state.data;
+        // `live`: an answer was just sent, the first step may not exist yet
+        return live || (tree && running(tree.steps)) ? POLL_MS : false;
       },
     },
   });
-  const docs = useStepDocs({
-    query: { select: (r) => (r.status === 200 ? r.data : {}), staleTime: Infinity },
-  });
+  const docs = useStepDocs({ query: { staleTime: Infinity } });
   if (q.isPending) return <Loading what="the steps" />;
+  if (q.isError) {
+    if (failure(q.error).status !== 404) return <Failed what="the steps" error={q.error} />;
+    return <p className="text-sm text-muted-foreground">No steps recorded for this run.</p>;
+  }
   const tree = q.data;
-  if (!tree) return <p className="text-sm text-muted-foreground">No steps recorded for this run.</p>;
   const t = tree.totals;
 
   return (
@@ -100,7 +102,7 @@ export function RunSteps({ run, live = false }: { run: string; live?: boolean })
 /** The steps so far in one line, the tree one click away: at a gate they
  * are context, not what is judged. */
 export function StepsFold({ run }: { run: string }) {
-  const q = useTrace(run, { query: { select: (r) => (r.status === 200 ? r.data.totals : null) } });
+  const q = useTrace(run, { query: { select: (r) => r.totals } });
   const t = q.data;
   const sum = t
     ? `: ${t.agents} agent ${t.agents === 1 ? "session" : "sessions"} · ${duration(t.seconds)} · ${usd(t.cost_usd)}`
@@ -342,9 +344,7 @@ function Why({ doc }: { doc: StepDoc }) {
 /** What the step got and gave. Prompts, answers and output are untrusted:
  * text only, never HTML or Markdown. */
 function Payload({ run, span }: { run: string; span: string }) {
-  const q = usePayload(run, span, {
-    query: { select: (r) => (r.status === 200 ? r.data : null), staleTime: Infinity },
-  });
+  const q = usePayload(run, span, { query: { staleTime: Infinity } });
   if (q.isPending) return <Loading what="the data" />;
   if (!q.data) return <p className="text-xs text-muted-foreground">Nothing kept for this step.</p>;
   return (

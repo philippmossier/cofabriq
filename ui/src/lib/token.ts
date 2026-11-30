@@ -38,12 +38,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The token, re-rendering when a new link brings one or a refusal drops it. */
+/** The token, re-rendering when a new link brings one or a refusal drops it.
+ * Every write sends it (`apiFetch`); a 401 drops it there. */
 export function useWriteToken(): string | null {
   return useSyncExternalStore(subscribe, writeToken);
-}
-
-/** Fetch options for a write: the token as a bearer header, JSON body. */
-export function writeAuth(): RequestInit {
-  return { headers: { Authorization: `Bearer ${writeToken() ?? ""}` } };
 }

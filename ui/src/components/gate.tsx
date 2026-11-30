@@ -3,8 +3,9 @@ import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { type FlowView, useFlowAnswer } from "@/api/generated";
 import { Button } from "@/components/ui/button";
+import { failure } from "@/lib/api-fetch";
 import { refreshFlow } from "@/lib/flows";
-import { dropToken, useWriteToken, writeAuth } from "@/lib/token";
+import { useWriteToken } from "@/lib/token";
 
 export type Sent = { approve: boolean; again: boolean } | null;
 
@@ -21,7 +22,7 @@ export function GateBar({
 }) {
   const token = useWriteToken();
   const client = useQueryClient();
-  const answer = useFlowAnswer({ fetch: writeAuth() });
+  const answer = useFlowAnswer(); // the token: `apiFetch` sets it, a 401 drops it
   const [reason, setReason] = useState("");
   const gate = f.waiting!;
   const [owner, name] = f.repo.split("/") as [string, string];
@@ -33,11 +34,7 @@ export function GateBar({
     answer.mutate(
       { owner, name, ticket: f.ticket, data },
       {
-        onSuccess: async (r) => {
-          if ((r.status as number) === 401) {
-            dropToken(); // the server restarted: a dead token
-            return;
-          }
+        onSuccess: async () => {
           setReason(""); // answered: the next gate (or a new flow) starts empty
           // it says "running" at once: don't wait for the next poll
           await refreshFlow(client, owner, name, f.ticket);
@@ -48,8 +45,7 @@ export function GateBar({
   // which button was pressed: it gets the spinner
   const sent = answer.variables?.data;
   const sending = !answer.isPending ? null : sent?.approve ? "approve" : sent?.again ? "again" : "reject";
-  // the guard's 401 / 403 aren't in the schema: a plain number
-  const refused: number | null = answer.data && answer.data.status !== 200 ? answer.data.status : null;
+  const refused = answer.isError ? failure(answer.error).status : null;
   const busy = !canAnswer || answer.isPending;
 
   return (
@@ -99,7 +95,12 @@ export function GateBar({
             Read-only here: open the URL that <code>cofabriq serve --write</code> printed to answer.
           </p>
         )}
-        {refused !== null && <p className="text-xs text-destructive">{REFUSED[refused] ?? `Refused (${refused}).`}</p>}
+        {answer.isError && (
+          <p className="text-xs text-destructive">
+            {(refused !== null && REFUSED[refused]) ||
+              `Refused${refused ? ` (${refused})` : ""}: ${failure(answer.error).detail || "the server didn't answer"}.`}
+          </p>
+        )}
       </div>
     </div>
   );

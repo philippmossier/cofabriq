@@ -20,6 +20,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-sdk>=1.45.1",
     "pgvector>=0.5.0",
+    "psycopg-pool>=3.3.3",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
@@ -39,6 +40,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "graphql-core>=3.3.2",
+    "import-linter>=2.17",
     "pyright>=1.1.414",
     "pytest>=9.1.1",
     "ruff>=0.16.10",
@@ -63,3 +65,59 @@ reportUnknownMemberType = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+# `make check` runs these (lint-imports): the layers as the code has them,
+# so a new import that turns one around fails before review
+[tool.importlinter]
+root_package = "cofabriq"
+
+[[tool.importlinter.contracts]]
+name = "Each layer imports only the ones below it"
+type = "layers"
+layers = [
+    "cofabriq.cli",
+    "cofabriq.serve | cofabriq.mcp_server",
+    "cofabriq.service",
+    "cofabriq.eval",
+    "cofabriq.loop",
+    "cofabriq.map",
+    "cofabriq.issues",
+    "cofabriq.context",
+]
+
+[[tool.importlinter.contracts]]
+name = "The loop reaches no GitHub, issue store, map database or OpenAI"
+type = "forbidden"
+source_modules = ["cofabriq.loop"]
+forbidden_modules = [
+    "cofabriq.issues.github",
+    "cofabriq.issues.fetch",
+    "cofabriq.issues.triage",
+    "cofabriq.issues.vectors",
+    "cofabriq.map.store",
+    "cofabriq.llm",
+]
+
+[[tool.importlinter.contracts]]
+name = "The leaves import no layer"
+type = "forbidden"
+source_modules = [
+    "cofabriq.config",
+    "cofabriq.files",
+    "cofabriq.git",
+    "cofabriq.llm",
+    "cofabriq.steps",
+    "cofabriq.targets",
+    "cofabriq.tracing",
+    "cofabriq.untrusted",
+]
+forbidden_modules = [
+    "cofabriq.cli",
+    "cofabriq.serve",
+    "cofabriq.service",
+    "cofabriq.eval",
+    "cofabriq.loop",
+    "cofabriq.map",
+    "cofabriq.issues",
+    "cofabriq.context",
+]

@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { Check } from "@/api/generated";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { failure } from "@/lib/api-fetch";
 import { cn } from "@/lib/utils";
 
 /** A titled block of the spec or trace. `aside`: a small link or note on
@@ -109,4 +110,16 @@ export function Loading({ what }: { what: string }) {
 
 export function Missing({ what }: { what: string }) {
   return <p className="text-sm text-destructive">No such {what}.</p>;
+}
+
+/** A read the server refused or failed: said as such, never an empty list. */
+export function Failed({ what, error }: { what: string; error: unknown }) {
+  const { status, detail } = failure(error);
+  if (status === 404) return <Missing what={what} />;
+  const why = detail || (status ? `the server answered ${status}` : "the server didn't answer");
+  return (
+    <p className="text-sm text-destructive">
+      Couldn't read {what}: {why}.
+    </p>
+  );
 }

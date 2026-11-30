@@ -2,6 +2,7 @@
 check` proves it in the sandbox. Neither needs a GitHub token: the code
 comes from the dev's local clone."""
 
+import tomllib
 from pathlib import Path
 
 import typer
@@ -112,6 +113,9 @@ def prove(repo: str, on_step: onboard.OnStep | None = None) -> onboard.Checked:
     rules = run_mod.load_rules(settings.targets_dir, repo)
     if path is None or rules is None:
         raise ValueError(f"no [loop] for {repo}")
+    # every table the loop reads, before the sandbox is paid for in time
+    if where := onboard.table_errors(tomllib.loads(path.read_text("utf-8"))):
+        raise ValueError("; ".join(where))
     clone = clone_dir(settings.clones_dir, repo)
     commit = refine_mod.update_clone(repo, clone, targets_dir=settings.targets_dir)
     checked = onboard.check(

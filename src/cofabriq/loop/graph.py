@@ -39,7 +39,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 import psycopg
 from langchain_core.runnables import RunnableConfig
@@ -51,6 +51,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, field_validator
 
 from cofabriq import tracing
@@ -236,6 +237,32 @@ class Deps:
         """What the run has spent, written per agent call (`Guard.track`)."""
         tree = self.worktree(issue)
         return tree.with_name(f"{tree.name}.spent.json")
+
+
+class _Unused:
+    """An agent or a sandbox for a graph that only reads checkpoints."""
+
+    def __call__(self, *args: object, **kwargs: object) -> NoReturn:
+        raise RuntimeError("a graph that reads checkpoints runs no node")
+
+
+def read_only_deps() -> Deps:
+    """Deps for reading a flow's state: the graph's shape is all
+    `get_state` needs, so no target file, agent or sandbox is set up (a
+    flow of a target that isn't set up any more still shows)."""
+    unused, here = _Unused(), Path()
+    rules = LoopRules(image="-", install="-", repro_dir="-", repro="-", checks=[])
+    return Deps(
+        clone=here,
+        work_dir=here,
+        rules=rules,
+        reader=unused,
+        editor=unused,
+        sandbox=unused,
+        targets_dir=here,
+        runs_dir=here,
+        lessons_dir=here,
+    )
 
 
 def build_graph(deps: Deps) -> StateGraph[FlowState]:
@@ -690,6 +717,10 @@ class FlowRunner:
         self.dsn = dsn
         self.deps_for = deps_for
         self.prepare = prepare
+        # the read path (the page polls every few seconds): one pool, the
+        # tables made once, a graph that only reads (`read_only_deps`)
+        self._pool: ConnectionPool[psycopg.Connection[DictRow]] | None = None
+        self._reader: CompiledStateGraph[FlowState] | None = None
         self._running: set[str] = set()
         self._errors: dict[str, str] = {}
         # started, no checkpoint yet: the flow page shows it from the start
@@ -699,21 +730,51 @@ class FlowRunner:
         self._traces: dict[str, str] = {}
         self._lock = threading.Lock()
 
+    def _read(
+        self,
+    ) -> tuple[
+        ConnectionPool[psycopg.Connection[DictRow]], CompiledStateGraph[FlowState]
+    ]:
+        """The pool and the reading graph, made on first use."""
+        with self._lock:
+            if self._pool is None or self._reader is None:
+                pool = ConnectionPool(
+                    self.dsn,
+                    connection_class=psycopg.Connection[DictRow],
+                    kwargs={
+                        "autocommit": True,
+                        "prepare_threshold": 0,
+                        "row_factory": dict_row,
+                    },
+                    min_size=1,
+                    max_size=4,
+                    open=True,
+                )
+                serde = JsonPlusSerializer(allowed_msgpack_modules=ALLOWED)
+                saver = PostgresSaver(pool, serde=serde)  # pyright: ignore[reportArgumentType]
+                saver.setup()
+                graph = build_graph(read_only_deps())
+                self._reader = graph.compile(checkpointer=saver)
+                self._pool = pool
+            return self._pool, self._reader
+
     def threads(self) -> list[str]:
-        with checkpoints(self.dsn) as saver:
-            seen = (
-                c.config.get("configurable", {}).get("thread_id")
-                for c in saver.list(None)
-            )
-            # only cofabriq's own threads (`owner/name#n`); others are skipped
-            stored = [str(t) for t in seen if t and _THREAD.match(str(t))]
+        """Every flow's thread: the names only, not one checkpoint read."""
+        pool, _ = self._read()
+        with pool.connection() as conn:
+            rows = conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
+        seen = (str(r["thread_id"]) for r in rows)
+        # only cofabriq's own threads (`owner/name#n`); others are skipped
+        stored = sorted(t for t in seen if _THREAD.match(t))
         with self._lock:
             return list(dict.fromkeys([*self._starting, *stored]))
 
     def status(self, thread: str) -> FlowStatus | None:
-        repo = thread.split("#", 1)[0]
-        with compiled(self.deps_for(repo, 0.0), self.dsn) as graph:
-            found = read_status(graph, thread)
+        """Where a flow stands, read without the target's set-up: one that
+        isn't (an own repo not proven any more) still shows, and can't take
+        the others' list down with it."""
+        _, reader = self._read()
+        found = read_status(reader, thread)
         with self._lock:
             if found is None:
                 state = self._starting.get(thread)

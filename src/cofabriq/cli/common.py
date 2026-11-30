@@ -2,27 +2,25 @@
 repo, the GitHub source, the target's loop rules, `--only`, the agent, the
 write token and the OpenAI and Neo4j clients."""
 
-from collections.abc import Callable, Collection
-from functools import cache
+from collections.abc import Callable, Collection, Generator
+from contextlib import contextmanager
 
 import typer
 from neo4j import Driver
 
-from cofabriq import tracing
+from cofabriq import service, tracing
 from cofabriq.config import get_settings
 from cofabriq.context.ingest.embed import Embed, openai_embedder
 from cofabriq.context.store import graph as kg
 from cofabriq.context.store import postgres
 from cofabriq.issues import rerank as rerank_mod
-from cofabriq.issues import token as token_mod
 from cofabriq.issues import triage as triage_mod
 from cofabriq.issues import verdict as verdict_mod
-from cofabriq.issues.github import GitHubIssueSource
 from cofabriq.issues.model import check_repo
-from cofabriq.loop import onboard as onboard_mod
 from cofabriq.loop import publish as publish_mod
 from cofabriq.loop import run as run_mod
-from cofabriq.loop.engine import ApiKey, Auth, ClaudeCode, Subscription
+from cofabriq.loop.engine import ClaudeCode
+from cofabriq.service import github
 from cofabriq.steps import Steps
 
 app = typer.Typer(no_args_is_help=True)
@@ -69,43 +67,20 @@ def target_repo(repo: str | None) -> str:
     return check_repo(target)
 
 
-@cache
-def github_token() -> tuple[str | None, token_mod.TokenSource | None]:
-    """GITHUB_TOKEN, else `gh auth token` if opted in (asked once)."""
-    settings = get_settings()
-    env = settings.github_token.get_secret_value() if settings.github_token else None
-    return token_mod.resolve(env, settings.github_token_from_gh)
-
-
-@cache
-def github_access() -> token_mod.Access:
-    """The token's source and whether it could write (one read of GitHub
-    for a token that lists its scopes)."""
-    token, source = github_token()
-    return token_mod.access(source, token_mod.scopes(token) if token else None)
-
-
-def github(repo: str) -> GitHubIssueSource | None:
-    """The read-only GitHub source for `repo`; None without a token."""
-    token, _ = github_token()
-    if token is None:
-        return None
-    return GitHubIssueSource(repo, token, comments=get_settings().issue_comments)
+@contextmanager
+def exits() -> Generator[None]:
+    """The service's domain errors in the terminal: the reason, exit 1."""
+    try:
+        yield
+    except (service.NotConfigured, service.Refused) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def loop_rules(target: str) -> run_mod.LoopRules:
-    """The target file's `[loop]`; exits when it has none, or when it is
-    the dev's own and not proven by `repo check` as it is now."""
-    targets_dir = get_settings().targets_dir
-    rules = run_mod.load_rules(targets_dir, target)
-    if rules is None:
-        typer.echo(f"no [loop] in the target file of {target}", err=True)
-        raise typer.Exit(code=1)
-    why = onboard_mod.unproven(targets_dir, target)
-    if why is not None:
-        typer.echo(f"{target}: {why}", err=True)
-        raise typer.Exit(code=1)
-    return rules
+    """`service.loop_rules`; exits when the target isn't set up."""
+    with exits():
+        return service.loop_rules(target)
 
 
 def pick_only[T](
@@ -155,35 +130,10 @@ def triage_fn(
     )
 
 
-@cache
-def _on_your_plan() -> None:
-    """Said once per process: `serve` builds the agent on every request."""
-    typer.echo("agent: your Claude plan; costs shown are API list prices", err=True)
-
-
 def claude_code() -> ClaudeCode:
-    settings = get_settings()
-    auth: Auth
-    if settings.agent_auth == "subscription":
-        if settings.claude_code_oauth_token is None:
-            typer.echo(
-                "CLAUDE_CODE_OAUTH_TOKEN is not set (`claude setup-token`)", err=True
-            )
-            raise typer.Exit(code=1)
-        auth = Subscription(settings.claude_code_oauth_token.get_secret_value())
-        _on_your_plan()
-    elif settings.anthropic_api_key is None:
-        typer.echo("ANTHROPIC_API_KEY is not set (see .env.example)", err=True)
-        raise typer.Exit(code=1)
-    else:
-        auth = ApiKey(settings.anthropic_api_key.get_secret_value())
-    return ClaudeCode(
-        auth=auth,
-        model=settings.agent_model,
-        effort=settings.agent_effort,
-        stop_file=settings.stop_file,
-        target_rules=settings.agent_target_rules,
-    )
+    """`service.agent`; exits without credentials."""
+    with exits():
+        return service.agent()
 
 
 def write_token_for(repo: str) -> str:
