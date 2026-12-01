@@ -19,7 +19,9 @@ proof in the spec -> 0.9 your own repo, read-only (`repo add` / `repo
 check`, local tickets and imported issues, the result pulled as a branch or a
 patch, a planted set on cofabriq itself) -> next: a second reviewer model,
 risky-change routing -> later: a repo without a map in its CLAUDE.md,
-self-host packaging. Current: v0.9.0. Draft PRs (`--apply`): playground only.
+self-host packaging. Current: v0.9.1 (0.9 hardened: the sandbox boundary,
+resumable flows, eval numbers with intervals, ADR-014's layers). Draft PRs
+(`--apply`): playground only.
 
 ## Commands
 
