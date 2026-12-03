@@ -38,6 +38,8 @@ def errors(query: str) -> list[str]:
         "COUNT_QUERY",
         "PULLS_QUERY",
         "OPEN_QUERY",
+        "FIXED_QUERY",
+        "FIRST_BODY_QUERY",
     ],
 )
 def test_query_is_valid(name: str) -> None:

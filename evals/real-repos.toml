@@ -1,0 +1,15 @@
+# The repos of the real-issue set (`cofabriq eval real-set`, 0.10): Python
+# libraries with tests in CI and issues closed by a PR that adds tests,
+# filed after the agent model's training cutoff. Their `[loop]` was
+# proposed by `repo add` (`cofabriq eval repo-add --repos` on this file),
+# proven by `repo check`, read, and ships as targets/<owner>-<name>.toml.
+repos = [
+  "pydantic/pydantic-settings",
+  "pytest-dev/pytest",
+  "pallets/werkzeug",
+  "more-itertools/more-itertools",
+  "pypa/packaging",
+  "pytest-dev/pluggy",
+  # pallets/click left out: `repo add` proposed an install that failed
+  # twice in the sandbox (2026-12-03), and only 4 candidates
+]

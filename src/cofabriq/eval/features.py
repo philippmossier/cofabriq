@@ -146,22 +146,33 @@ def remove(worktree: Path, features_file: Path, key: str) -> None:
 
 
 def hidden_tests(
-    worktree: Path, commit: str, feature: Feature, rules: LoopRules, sandbox: Sandbox
+    worktree: Path, commit: str, tests: list[str], rules: LoopRules, sandbox: Sandbox
 ) -> CheckResult:
     """The reference test files from `commit` over the tree, run, then the
-    tree's own versions put back: green = the feature is there."""
-    originals = {t: read_in(worktree, t) for t in feature.tests}
+    tree's own versions put back (a file the tree didn't have removed
+    again): green = the feature, or the fix, is there."""
+    originals = {t: _maybe_read(worktree, t) for t in tests}
     try:
-        for t in feature.tests:
+        for t in tests:
             reference = git(worktree, "show", f"{commit}:{t}")
             remove_in(worktree, t)
             write_in(worktree, t, reference.encode())
-        ran = sandbox(repro_command(rules, feature.tests), worktree, network=False)
+        ran = sandbox(repro_command(rules, tests), worktree, network=False)
     finally:
         for t, data in originals.items():
             remove_in(worktree, t)
-            write_in(worktree, t, data)
+            if data is not None:
+                write_in(worktree, t, data)
     return CheckResult.of("hidden", ran, keep_output=True)
+
+
+def _maybe_read(worktree: Path, path: str) -> bytes | None:
+    """A file under the worktree, None when it isn't there (a test file the
+    reference adds)."""
+    try:
+        return read_in(worktree, path)
+    except FileNotFoundError:
+        return None
 
 
 class Proof(BaseModel):
@@ -195,7 +206,7 @@ def prove(
             CheckResult.of(c.name, sandbox(c.cmd, worktree, network=False))
             for c in rules.checks
         ]
-        hidden = hidden_tests(worktree, commit, f, rules, sandbox)
+        hidden = hidden_tests(worktree, commit, f.tests, rules, sandbox)
         proofs.append(Proof(key=f.key, checks=checks, hidden=hidden))
     reset_hard(worktree, commit)
     return proofs
@@ -290,7 +301,7 @@ def against_reference(
     left; resets its code. `result.commit` is main."""
     judge, valid = None, None
     if result.status == "green":
-        judge = hidden_tests(worktree, result.commit, feature, rules, sandbox)
+        judge = hidden_tests(worktree, result.commit, feature.tests, rules, sandbox)
     if result.repro:  # last: it resets the code
         valid = on_reference(worktree, result.commit, result.repro, rules, sandbox)
     return Judged(result=result, judge=judge, valid=valid)

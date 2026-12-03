@@ -4,6 +4,52 @@ Every retrieval or agent change gets a number. The 0.2 loop is measured on
 bugs planted in a demo app (truth by construction), triage on real issue
 histories (frozen snapshots).
 
+## 0.10: real issues, judged by their own fix's tests
+
+Every number above comes from bugs cofabriq planted itself. This set is work
+somebody else did: issues in six Python libraries (pydantic-settings, pytest,
+werkzeug, more-itertools, packaging, pluggy) filed after the agent model's
+training cutoff (2026-07-01), each closed as completed by one merged pull
+request with code and test files in it.
+
+| | |
+| --- | --- |
+| candidates: one merged PR, code and tests, a single base (`eval real-set`) | 111 (109 bugs, 2 features; S 70, M 32, L 9) |
+| proven: the base green, the PR's tests red there and green with its code (`eval real-proof`) | 72/111 |
+| run so far, round-robin over the repos | 40 (all bugs) |
+| resolved: the loop green, and the PR's test files green on the agent's code | 17/40 [0.29, 0.58] |
+| by size: one code file / two or three / more | 15/28 [0.36, 0.70] / 2/10 [0.06, 0.51] / 0/2 |
+| per repo | more-itertools 6/8, pytest 4/8, pluggy 3/5, pydantic-settings 3/8, packaging 1/6, werkzeug 0/5 |
+| green, but the PR's tests red on it | 20/40 |
+| the agent's own test green on the merged fix (it tests what the fix changed) | 0.68 |
+| refine names a file the fix changed, first / in its top 3 | 38/40 / 40/40 |
+| cost per issue, refine and the loop | $0.47 |
+
+How a case is run (`eval real`): refine reads the issue as first filed (the
+oldest revision of its body, no comments, open), the plan and test gates are
+approved as written, the loop runs on the commit the PR merged onto. The
+PR's test files at the merge are the judge, hidden from the agent until the
+loop is done. Gates without a person make this a floor for what a dev
+reviewing the plan and the test would get.
+
+What it doesn't say:
+
+- **"Resolved" is a floor.** The judge is the PR's whole test files, and
+  those test the merged implementation, not only the behaviour. Of four
+  "green, PR's tests red" cases read by hand, two fail only on private names
+  the merged fix introduced (pytest#15435: `_rm_rf_lock_last`,
+  packaging#1503: `label`, `_bounds`); two are real misses
+  (pydantic-settings#1141 still returns the wrong enum member,
+  pluggy#792). Counting only the tests a PR added needs per-test reports
+  (0.10, later).
+- **The proven set leans recent.** 33 of the 39 cases that failed the proof
+  are red on lint, format or types at their base: the targets' `[loop]` was
+  proposed on today's tip and pins today's tools, which older commits
+  don't pass (pytest kept 13 of 33, werkzeug 5 of 16).
+- **40 of 72, not all.** The rest wait on the agent plan's usage limit;
+  the order is round-robin, so every repo is in the 40.
+- Python libraries only, mostly one-file fixes, one model in every role.
+
 ## After 0.9: firmer judges, intervals, base rates
 
 The numbers below were measured again with a stricter judge, each rate with

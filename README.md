@@ -177,6 +177,21 @@ cofabriq's own code:
 Not harder than the demo app: cofabriq's CLAUDE.md maps every command to
 the module behind it, so a ticket that names a command names the file.
 
+On real issues (0.10): issues in six Python libraries filed after the agent
+model's training cutoff, each fixed upstream by one merged PR with tests.
+The issue goes in as first filed, the PR's tests are the hidden judge:
+
+| | |
+| --- | --- |
+| resolved: the PR's tests pass on the agent's fix | 17/40 [0.29, 0.58] |
+| the same for one-file fixes / two or three files | 15/28 / 2/10 |
+| the plan names a file the real fix changed, first | 38/40 |
+| cost per issue, end to end | about $0.47 |
+
+A floor: no person at the gates, and a PR's tests also check its own
+private names (two of four misses read by hand were that). Details:
+[docs/evals.md](docs/evals.md).
+
 ## Quickstart
 
 On the demo app, a small local-first chat app with seeded issues. Read-only:

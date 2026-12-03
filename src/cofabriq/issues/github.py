@@ -37,6 +37,9 @@ COUNT_QUERY = _load("count")
 PULLS_QUERY = _load("pulls")
 HISTORY_FIELDS = _load("history")
 HISTORY_BATCH = 25
+FIXED_QUERY = _load("fixed")
+FIRST_BODY_QUERY = _load("first_body")
+MAX_FILES = 100  # a closing PR's files listed in one request
 
 SEARCH_CAP = 1000
 CLOSERS: dict[str, Closer] = {"PullRequest": "pull_request", "Commit": "commit"}
@@ -52,6 +55,27 @@ class GitHubError(RuntimeError):
 class History:
     labels_ever: frozenset[str]
     body_edited: bool
+
+
+@dataclass(frozen=True)
+class Closing:
+    """A merged pull request that closed an issue. `files`: None when it
+    changes more than MAX_FILES (not listed whole)."""
+
+    number: int
+    merge: str
+    files: list[str] | None
+
+
+@dataclass(frozen=True)
+class Fixed:
+    """An issue closed as completed by merged pull requests. `kinds`: its
+    issue type and labels, lower case."""
+
+    number: int
+    created_at: datetime
+    kinds: list[str]
+    closing: list[Closing]
 
 
 class GitHubIssueSource:
@@ -247,6 +271,50 @@ class GitHubIssueSource:
                 )
         return out
 
+    def fixed(self, since: datetime) -> Iterator[Fixed]:
+        """Issues created from `since` on and closed as completed by at least
+        one merged pull request, newest first. For eval sets of real work."""
+        owner, name = self._repo.split("/")
+        variables: Json = {
+            "owner": owner,
+            "name": name,
+            "since": since.isoformat(),
+            "after": None,
+        }
+        while True:
+            data = self._query(FIXED_QUERY, variables)
+            if data["repository"] is None:
+                raise GitHubError(f"repository not found: {self._repo}")
+            page = data["repository"]["issues"]
+            for node in page["nodes"]:
+                created = datetime.fromisoformat(node["createdAt"])
+                if created < since:  # newest first: the rest is older
+                    return
+                found = _fixed(node, created)
+                if found is not None:
+                    yield found
+            if not page["pageInfo"]["hasNextPage"]:
+                return
+            variables["after"] = page["pageInfo"]["endCursor"]
+            self._wait_for_budget(data["rateLimit"])
+
+    def first_body(self, number: int) -> str | None:
+        """The issue's body as first filed; None when it isn't an issue or
+        its first version is gone (an edit history whose oldest entry was
+        deleted: the body now may hold what was learned later)."""
+        owner, name = self._repo.split("/")
+        variables: Json = {"owner": owner, "name": name, "number": number}
+        data = self._query(FIRST_BODY_QUERY, variables)
+        repository: Json | None = data["repository"]
+        node: Json | None = repository["issue"] if repository else None
+        if node is None:
+            return None
+        edits: list[Json] = node["userContentEdits"]["nodes"]
+        if not edits:
+            return str(node["body"])
+        first: str | None = edits[0]["diff"]
+        return first
+
     def _query(self, query: str, variables: Json) -> Json:
         for attempt in range(MAX_RETRIES):
             try:
@@ -356,6 +424,27 @@ def _issue(repo: str, node: Json) -> Issue:
         duplicates=[d for d, c in pairs if c == me],
         blocked_by=_blockers(node),
     )
+
+
+def _fixed(node: Json, created: datetime) -> Fixed | None:
+    """A `fixed.graphql` issue node, or None unless it was closed as
+    completed by a merged pull request."""
+    if node["stateReason"] != "COMPLETED":
+        return None
+    closing: list[Closing] = []
+    for pr in node["closedByPullRequestsReferences"]["nodes"]:
+        if not pr["merged"] or pr["mergeCommit"] is None:
+            continue
+        listed = pr["files"]
+        whole = listed["totalCount"] <= MAX_FILES
+        files = [f["path"] for f in listed["nodes"]] if whole else None
+        closing.append(Closing(pr["number"], pr["mergeCommit"]["oid"], files))
+    if not closing:
+        return None
+    kinds = [n["name"].lower() for n in node["labels"]["nodes"]]
+    if node["issueType"] is not None:
+        kinds.append(node["issueType"]["name"].lower())
+    return Fixed(node["number"], created, kinds, closing)
 
 
 def _blockers(node: Json) -> list[IssueRef]:

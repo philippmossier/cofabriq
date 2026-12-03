@@ -1,0 +1,45 @@
+# pypa/packaging, a repo of the real-issue set (0.10, `cofabriq eval
+# real-set`). `[loop]` as `repo add` proposed it at 1eb66ee, proven by `repo
+# check` on the first try, read, unedited. It has no lockfile: the install
+# resolves the test group at run time.
+
+[loop]
+image = "python:3.14-slim"
+install = "python -m venv .venv && .venv/bin/pip install --only-binary hypothesis --group test -e . 'ruff==0.17.6' 'mypy==2.4.1' hypothesis 'nox>=2026.10.20' pytest tomli tomli_w 'typing_extensions>=4.16.0' httpx"
+repro_dir = "tests"
+repro = ".venv/bin/python -m pytest"
+checks = [
+    { name = "types", cmd = ".venv/bin/mypy" },
+    { name = "lint", cmd = ".venv/bin/ruff check . && .venv/bin/ruff format --check ." },
+    { name = "test", cmd = ".venv/bin/python -m pytest" },
+]
+protected = [
+    "pyproject.toml",
+    "noxfile.py",
+    ".pre-commit-config.yaml",
+    "tests/conftest.py",
+    "tests/__init__.py",
+]
+tests = [
+    "tests/test_*.py",
+]
+repro_checks = [
+    "types",
+    "lint",
+]
+
+[[loop.suites]]
+name = "unit"
+suffix = ".py"
+cmd = ".venv/bin/python -m pytest"
+dir = "tests"
+about = "pytest unit tests of the packaging library (versions, specifiers, markers, requirements, tags, metadata, ...); files named tests/test_*.py"
+canary_name = "test_canary.py"
+canary_fail = """
+def test_canary() -> None:
+    assert 1 == 2
+"""
+canary_pass = """
+def test_canary() -> None:
+    assert 1 == 1
+"""

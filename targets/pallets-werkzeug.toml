@@ -1,0 +1,46 @@
+# pallets/werkzeug, a repo of the real-issue set (0.10, `cofabriq eval
+# real-set`). `[loop]` as `repo add` proposed it at 0f43c6e (one repair
+# round), proven by `repo check`, read, unedited.
+
+[loop]
+image = "python:3.14-bookworm"
+install = "python -m pip install --no-cache-dir --target /tmp/uvtool uv==0.13.7 && UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never /tmp/uvtool/bin/uv sync --locked --python /usr/local/bin/python3.14"
+repro_dir = "tests"
+repro = ".venv/bin/pytest -v --tb=short"
+checks = [
+    { name = "types", cmd = ".venv/bin/mypy" },
+    { name = "lint", cmd = ".venv/bin/ruff check --no-fix" },
+    { name = "format", cmd = ".venv/bin/ruff format --check" },
+    { name = "test", cmd = ".venv/bin/pytest -v --tb=short" },
+]
+protected = [
+    "pyproject.toml",
+    "uv.lock",
+    ".pre-commit-config.yaml",
+    "tests/conftest.py",
+    ".github/workflows/tests.yaml",
+    ".github/workflows/pre-commit.yaml",
+]
+tests = [
+    "tests/**/test_*.py",
+]
+repro_checks = [
+    "lint",
+    "format",
+]
+
+[[loop.suites]]
+name = "unit"
+suffix = ".py"
+cmd = ".venv/bin/pytest -v --tb=short"
+dir = "tests"
+about = "pytest tests of the werkzeug package (routing, http, datastructures, wrappers, test client, dev server via the dev_server fixture); file names start with test_."
+canary_name = "test_canary.py"
+canary_fail = """
+def test_canary():
+    assert 1 == 2
+"""
+canary_pass = """
+def test_canary():
+    assert 1 == 1
+"""
