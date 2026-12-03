@@ -17,6 +17,7 @@ const OUTCOME: Record<string, string> = {
   not_red: "The test passed on the current code: the bug didn't reproduce, so nothing was changed.",
   no_repro: "No failing test could be written for it, so nothing was changed.",
   setup_failed: "The target's install failed in the sandbox.",
+  base_red: "A check already fails on the unchanged code (twice), so no agent started: fix the base first.",
   test_rejected: "You rejected the test, so nothing was built.",
   halted: "Stopped by the kill switch or the run budget.",
 };
@@ -27,7 +28,7 @@ export function ResultCard({ t }: { t: RunTrace }) {
   const outcome = t.gate ?? t.status;
   const files = parseDiff(t.diff);
   const review = t.rounds.at(-1);
-  const bad = ["blocked", "escalated", "setup_failed", "halted"].includes(outcome);
+  const bad = ["blocked", "escalated", "setup_failed", "base_red", "halted"].includes(outcome);
   // an approval with open concerns is not a clean "fixed": they lead the card
   const open = (review?.findings ?? []).filter((f) => f.severity !== "nit");
   const title =

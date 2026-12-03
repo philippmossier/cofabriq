@@ -73,7 +73,7 @@ export function Pre({ text, className }: { text: string; className?: string }) {
 }
 
 const GOOD = new Set(["green", "approved", "ready"]);
-const BAD = new Set(["escalated", "blocked", "setup_failed", "no_repro", "not_red", "test_rejected"]);
+const BAD = new Set(["escalated", "blocked", "setup_failed", "base_red", "no_repro", "not_red", "test_rejected"]);
 
 export function Status({ value }: { value: string }) {
   const variant = GOOD.has(value) ? "default" : BAD.has(value) ? "destructive" : "secondary";

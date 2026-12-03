@@ -373,6 +373,7 @@ def _review_gate(
                 instructions=AGAIN,
                 context=(fenced("findings", findings),),
                 frozen=head(worktree),  # the proofs, committed
+                flaky=result.flaky,
             )
             rounds.append(Round(review=rv, proofs=proofs, attempts=attempts))
             current = _current(result, worktree, repro)

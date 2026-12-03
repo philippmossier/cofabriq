@@ -13,6 +13,7 @@ from cofabriq.files import holding
 from cofabriq.loop.engine import AgentRun, ApiKey, ClaudeCode
 from cofabriq.loop.run import (
     NOT_RED,
+    Check,
     CheckResult,
     LoopResult,
     Suite,
@@ -305,6 +306,43 @@ def test_agent_writes_the_repro_then_fixes_against_it(tmp_path: Path) -> None:
     assert "tests:\n- src/a.test.sh" in agent.prompts[0]  # the spec's test idea
     assert "tests:" not in agent.prompts[1] and "src/a.test.sh" in agent.prompts[1]
     assert result.cost_usd == 0.2
+
+
+def test_a_check_red_on_the_base_stops_before_any_agent(tmp_path: Path) -> None:
+    lint = Check(name="lint", cmd="echo E501 line too long; false")
+    rules = AGENT_RULES.model_copy(update={"checks": [*AGENT_RULES.checks, lint]})
+    agent, sandbox = EditingAgent(), HostSandbox()
+    result, _, _ = loop(tmp_path, agent, sandbox, planted=False, rules=rules)
+    assert result.status == "base_red" and agent.prompts == []
+    assert result.red is not None and result.red.name == "base"
+    assert "lint:" in result.red.output and "E501" in result.red.output
+    assert [cmd for cmd, _ in sandbox.calls].count(lint.cmd) == 2  # red twice
+    assert result.changed == [] and result.attempts == []
+
+
+# red on its first run in a tree, green on the second: the marker is an
+# ignored file, removed after every agent turn (`after_agent`)
+FLAKY = "m=node_modules/.ran; test -f $m || { mkdir -p node_modules; touch $m; false; }"
+
+
+def test_a_flaky_check_gets_a_second_run(tmp_path: Path) -> None:
+    e2e = Check(name="e2e", cmd=FLAKY)
+    rules = AGENT_RULES.model_copy(update={"checks": [*AGENT_RULES.checks, e2e]})
+    agent = EditingAgent(write("src/a.test.sh", REPRO), write("src/a.ts", "fixed\n"))
+    sandbox = HostSandbox()
+    result, _, _ = loop(tmp_path, agent, sandbox, planted=False, rules=rules)
+    assert result.flaky == ["e2e"]
+    assert result.status == "green" and len(result.attempts) == 1
+    # twice on the base, twice after the fix: red, then green
+    assert [cmd for cmd, _ in sandbox.calls].count(FLAKY) == 4
+
+
+def test_a_planted_repro_skips_the_baseline(tmp_path: Path) -> None:
+    sandbox = HostSandbox()
+    result, _, _ = loop(tmp_path, EditingAgent(write("src/a.ts", "fixed\n")), sandbox)
+    assert result.status == "green"
+    # install, the repro red, the build's repro and check: no baseline
+    assert len(sandbox.calls) == 4
 
 
 def test_repro_that_passes_or_breaks_types_is_sent_back(tmp_path: Path) -> None:

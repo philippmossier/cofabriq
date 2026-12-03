@@ -22,7 +22,13 @@ from cofabriq.loop.engine import AgentRun
 from cofabriq.loop.graph import Deps
 from cofabriq.loop.refine import Spec, agent_schema
 from cofabriq.loop.review import Reviewed
-from cofabriq.loop.run import Implemented, LoopResult, Reproduced, run_loop
+from cofabriq.loop.run import (
+    Implemented,
+    LoopResult,
+    LoopRules,
+    Reproduced,
+    run_loop,
+)
 from cofabriq.loop.sandbox import Ran, run_command
 from tests.builders import AGENT_RULES, RULES, reviewed, setup, spec
 
@@ -243,9 +249,12 @@ def loop(
     agent: EditingAgent,
     sandbox: HostSandbox | None = None,
     planted: bool = True,
+    rules: LoopRules | None = None,
 ) -> tuple[LoopResult, Path, Path]:
     clone, repro, commit = setup(tmp_path)
     worktree = tmp_path / "work" / "w"
+    if rules is None:
+        rules = RULES if planted else AGENT_RULES
     result = run_loop(
         repo="o/r",
         number=1,
@@ -254,7 +263,7 @@ def loop(
         clone=clone,
         worktree=worktree,
         repro_file=repro if planted else None,
-        rules=RULES if planted else AGENT_RULES,
+        rules=rules,
         agent=agent,
         sandbox=sandbox or HostSandbox(),
     )

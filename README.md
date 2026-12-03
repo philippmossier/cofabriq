@@ -345,10 +345,19 @@ through the real UI and saves every page to review.
 - [x] **0.9** your own repo, read-only: its config proposed by an agent and
       proven in the sandbox, local tickets or imported issues, the result
       pulled as a branch or a patch; measured on cofabriq's own code
-- [ ] **Next:** a second reviewer model, "who knows this area" for risky
-      changes, publishing runs from the browser
-- [ ] **Later:** a repository without a map in its CLAUDE.md, self-host
-      packaging
+- [ ] **0.10** on real work: the target's checks run on the unchanged code
+      first (a red or flaky base is not the change's fault), a set of real
+      issues filed after the model's cutoff and judged by their merged fix's
+      tests, and how much of cofabriq's own merged work cofabriq built
+- [ ] **0.11** proof, wider: every line of a spec with its source (an
+      unsourced one is an assumption at the plan gate), the cases each eval
+      change fixed and broke, a second reviewer model
+- [ ] **0.12** after the PR: a red CI run on the draft PR read and fixed
+      once (a flaky job only with evidence), risky changes routed to a
+      person who knows the area
+- [ ] **Later:** parallel runs, more than one repo per change, intake from
+      Slack or Linear, a repository without a map in its CLAUDE.md,
+      self-host packaging
 
 0.x releases: the CLI may still change. Decisions are recorded in
 [`docs/adr/`](docs/adr/) as they are made.
