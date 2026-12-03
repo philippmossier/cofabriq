@@ -1,0 +1,56 @@
+# pydantic/pydantic-settings, a repo of the real-issue set (0.10,
+# `cofabriq eval real-set`). `[loop]` as `repo add` proposed it at d009df9
+# (one repair round), proven by `repo check`, read, unedited. The two
+# deselected tests need symlinks out of the secrets folder, which the
+# sandbox's overlays don't give (red on the base, unrelated to any fix).
+
+[loop]
+image = "ghcr.io/astral-sh/uv:0.9-python3.13-bookworm"
+setup = "export UV_PYTHON_DOWNLOADS=never UV_PYTHON_PREFERENCE=only-system"
+install = "UV_PYTHON_DOWNLOADS=never uv sync --frozen --all-extras --all-groups"
+repro_dir = "tests"
+repro = "uv run --frozen --offline pytest -p no:cacheprovider"
+protected = [
+    "pyproject.toml",
+    "uv.lock",
+    "Makefile",
+    ".pre-commit-config.yaml",
+    ".github/workflows/ci.yml",
+    ".github/build-constraints.txt",
+    "tests/conftest.py",
+]
+tests = [
+    "tests/test_*.py",
+]
+repro_checks = [
+    "lint",
+    "types",
+]
+
+[[loop.checks]]
+name = "lint"
+cmd = "uv run --frozen --offline ruff check pydantic_settings tests && uv run --frozen --offline ruff format --check pydantic_settings tests"
+
+[[loop.checks]]
+name = "types"
+cmd = "uv run --frozen --offline mypy pydantic_settings"
+
+[[loop.checks]]
+name = "test"
+cmd = "uv run --frozen --offline pytest --durations=10 --deselect tests/test_settings.py::test_secrets_unresolvable_symlink_escaping_secrets_dir_is_ignored --deselect tests/test_source_nested_secrets.py::test_unresolvable_symlink_escaping_secrets_dir_is_skipped"
+
+[[loop.suites]]
+name = "unit"
+suffix = ".py"
+cmd = "uv run --frozen --offline pytest -p no:cacheprovider"
+dir = "tests"
+about = "pytest tests for pydantic_settings: BaseSettings behaviour and settings sources (env, dotenv, secrets dirs, CLI, JSON/TOML/YAML, cloud secret managers mocked with moto/pytest-mock)."
+canary_name = "test_canary.py"
+canary_fail = """
+def test_canary():
+    assert 1 == 2
+"""
+canary_pass = """
+def test_canary():
+    assert 1 == 1
+"""

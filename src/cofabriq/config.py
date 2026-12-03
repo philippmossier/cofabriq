@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     human_dir: Path = Path("data/human")  # `eval human`: the PR set, the timings
     trace_dir: Path = Path("data/traces")  # each flow's steps, for the viewer
     onboard_dir: Path = Path("data/onboard")  # `eval repo-add`: proposals, scores
+    real_dir: Path = Path("data/real")  # `eval real-proof` / `eval real` results
     # traces (off when unset): an OTLP/HTTP base URL and its headers, under
     # OpenTelemetry's own names (compose's Jaeger: http://localhost:4318)
     otel_exporter_otlp_endpoint: str | None = None

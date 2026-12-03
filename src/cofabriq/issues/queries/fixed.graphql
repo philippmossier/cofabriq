@@ -1,0 +1,52 @@
+# Closed issues, newest first, with the pull requests that closed them: the
+# real-issue set's candidates (`eval real-set`). `filterBy.since` filters by
+# update time; the caller stops at the first issue created before its cutoff.
+query ($owner: String!, $name: String!, $since: DateTime!, $after: String) {
+  rateLimit {
+    cost
+    remaining
+    resetAt
+  }
+  repository(owner: $owner, name: $name) {
+    issues(
+      first: 50
+      after: $after
+      states: CLOSED
+      filterBy: { since: $since }
+      orderBy: { field: CREATED_AT, direction: DESC }
+    ) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        number
+        createdAt
+        stateReason
+        issueType {
+          name
+        }
+        labels(first: 20) {
+          nodes {
+            name
+          }
+        }
+        closedByPullRequestsReferences(first: 3) {
+          nodes {
+            number
+            merged
+            mergeCommit {
+              oid
+            }
+            files(first: 100) {
+              totalCount
+              nodes {
+                path
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

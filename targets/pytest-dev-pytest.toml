@@ -1,0 +1,58 @@
+# pytest-dev/pytest, a repo of the real-issue set (0.10, `cofabriq eval
+# real-set`). `[loop]` as `repo add` proposed it at f0b067d, proven by `repo
+# check` on the first try, read, unedited. Its full suite is the slowest
+# check of the set (minutes per run).
+
+[loop]
+image = "ghcr.io/astral-sh/uv:0.9.5-python3.13-bookworm"
+setup = "export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYTEST=9.1.0.dev0 PYTHONWARNDEFAULTENCODING=1"
+install = "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYTEST=9.1.0.dev0 uv sync --frozen --group dev && uv tool run --from 'ruff==0.17.6' ruff --version && uv tool run --from 'mypy==2.4.1' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy --version"
+repro_dir = "testing"
+repro = ".venv/bin/python -m pytest"
+protected = [
+    "pyproject.toml",
+    "uv.lock",
+    "tox.ini",
+    ".pre-commit-config.yaml",
+    "testing/conftest.py",
+    "doc/en/requirements.txt",
+    "testing/plugins_integration/requirements.txt",
+    ".github/workflows/test.yml",
+]
+tests = [
+    "testing/**/test_*.py",
+    "testing/**/*_test.py",
+    "testing/python/*.py",
+]
+repro_checks = [
+    "lint",
+    "types",
+]
+
+[[loop.checks]]
+name = "lint"
+cmd = "uv tool run --offline --from 'ruff==0.17.6' ruff check ."
+
+[[loop.checks]]
+name = "types"
+cmd = "uv tool run --offline --from 'mypy==2.4.1' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy"
+
+[[loop.checks]]
+name = "test"
+cmd = ".venv/bin/python -m pytest"
+
+[[loop.suites]]
+name = "unit"
+suffix = ".py"
+cmd = ".venv/bin/python -m pytest"
+dir = "testing"
+about = "pytest's own tests: plain test functions, and the `pytester` fixture (makepyfile + runpytest) to run pytest against generated test files and check the outcome"
+canary_name = "test_canary.py"
+canary_fail = """
+def test_canary() -> None:
+    assert 1 == 2
+"""
+canary_pass = """
+def test_canary() -> None:
+    assert 1 == 1
+"""

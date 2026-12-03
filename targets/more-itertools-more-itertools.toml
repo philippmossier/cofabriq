@@ -1,0 +1,70 @@
+# more-itertools/more-itertools, a repo of the real-issue set (0.10,
+# `cofabriq eval real-set`). `[loop]` as `repo add` proposed it at 4d6bc06
+# (one repair round), proven by `repo check`, read. One edit: the `.pyi`
+# stubs are no longer protected; a fix that adds or changes a function
+# updates its stub too, and `stubtest` (the types check) holds them in step.
+
+[loop]
+image = "python:3.11-slim"
+install = "python -m venv .venv && .venv/bin/python -m pip install -r requirements/testing.txt -r requirements/typechecks.txt && .venv/bin/python -m pip install --editable ."
+repro_dir = "tests"
+repro = ".venv/bin/python -B -m unittest -v"
+protected = [
+    "pyproject.toml",
+    "setup.cfg",
+    "tox.ini",
+    "Makefile",
+    "requirements/development.txt",
+    "requirements/testing.txt",
+    "requirements/typechecks.txt",
+    "requirements/packaging.txt",
+    "docs/requirements.txt",
+    ".github/workflows/python-app.yml",
+]
+tests = [
+    "tests/test_*.py",
+]
+repro_checks = [
+    "format",
+    "lint",
+]
+
+[[loop.checks]]
+name = "format"
+cmd = ".venv/bin/ruff format --check ."
+
+[[loop.checks]]
+name = "lint"
+cmd = ".venv/bin/ruff check more_itertools tests"
+
+[[loop.checks]]
+name = "types"
+cmd = "PYTHONDONTWRITEBYTECODE=1 .venv/bin/stubtest more_itertools.more more_itertools.recipes"
+
+[[loop.checks]]
+name = "test"
+cmd = "PYTHONDONTWRITEBYTECODE=1 .venv/bin/coverage run --include=\"more_itertools/*.py\" -m unittest && .venv/bin/coverage report --show-missing --fail-under=99"
+
+[[loop.suites]]
+name = "unit"
+suffix = ".py"
+cmd = ".venv/bin/python -B -m unittest -v"
+dir = "tests"
+about = "unittest.TestCase tests for the itertools helpers in more_itertools (more.py and recipes.py); file names must start with test_."
+canary_name = "test_canary.py"
+canary_fail = """
+from unittest import TestCase
+
+
+class CanaryTests(TestCase):
+    def test_canary(self):
+        self.assertEqual(1, 2)
+"""
+canary_pass = """
+from unittest import TestCase
+
+
+class CanaryTests(TestCase):
+    def test_canary(self):
+        self.assertEqual(1, 1)
+"""

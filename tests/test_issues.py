@@ -361,3 +361,57 @@ def test_fetch_created_keeps_an_existing_cursor(tmp_path: Path) -> None:
     fetch_issues(again, tmp_path)
 
     assert again.asked == [cursor]
+
+
+def _fixed_node(number: int, created: str, reason: str, merged: bool) -> Any:
+    pr = {
+        "number": number + 1,
+        "merged": merged,
+        "mergeCommit": {"oid": "abc"} if merged else None,
+        "files": {"totalCount": 2, "nodes": [{"path": "a.py"}, {"path": "t.py"}]},
+    }
+    return {
+        "number": number,
+        "createdAt": created,
+        "stateReason": reason,
+        "issueType": {"name": "Bug"},
+        "labels": {"nodes": [{"name": "Needs Fix"}]},
+        "closedByPullRequestsReferences": {"nodes": [pr]},
+    }
+
+
+def test_fixed_keeps_completed_merged_ones_and_stops_at_the_cutoff() -> None:
+    issues = {
+        "pageInfo": {"hasNextPage": True, "endCursor": "c"},
+        "nodes": [
+            _fixed_node(3, "2026-09-01T00:00:00Z", "COMPLETED", True),
+            _fixed_node(2, "2026-08-01T00:00:00Z", "NOT_PLANNED", True),
+            _fixed_node(1, "2026-07-15T00:00:00Z", "COMPLETED", False),
+            _fixed_node(0, "2026-06-01T00:00:00Z", "COMPLETED", True),  # too old
+        ],
+    }
+    rate = page(1)["data"]["rateLimit"]
+    body = {"data": {"rateLimit": rate, "repository": {"issues": issues}}}
+    handler, sent = replay(httpx.Response(200, json=body))
+    found = list(source(handler, []).fixed(datetime(2026, 7, 1, tzinfo=UTC)))
+
+    assert [f.number for f in found] == [3]  # no second page asked for
+    assert found[0].kinds == ["needs fix", "bug"]
+    assert found[0].closing[0].files == ["a.py", "t.py"]
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ("edits", "expected"),
+    [
+        ([], "now"),  # never edited
+        ([{"diff": "first"}], "first"),  # the oldest revision
+        ([{"diff": None}], None),  # its first version deleted
+    ],
+)
+def test_first_body(edits: list[Any], expected: str | None) -> None:
+    node = {"body": "now", "userContentEdits": {"nodes": edits}}
+    rate = page(1)["data"]["rateLimit"]
+    body = {"data": {"rateLimit": rate, "repository": {"issue": node}}}
+    handler, _ = replay(httpx.Response(200, json=body))
+    assert source(handler, []).first_body(7) == expected

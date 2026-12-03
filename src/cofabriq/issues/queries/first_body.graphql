@@ -1,0 +1,20 @@
+# An issue's body as first filed: the edit history lists the newest revision
+# first, so `last: 1` is the original (none when the body was never edited).
+# An eval reads the issue a maintainer first saw, not one edited after the fix.
+query ($owner: String!, $name: String!, $number: Int!) {
+  rateLimit {
+    cost
+    remaining
+    resetAt
+  }
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      body
+      userContentEdits(last: 1) {
+        nodes {
+          diff
+        }
+      }
+    }
+  }
+}
