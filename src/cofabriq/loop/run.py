@@ -59,6 +59,7 @@ type Status = Literal[
     "not_red",
     "no_repro",
     "setup_failed",
+    "base_red",  # a check red on the unchanged code, twice: no agent started
     "test_rejected",
     "halted",  # the kill switch: a stop, or the run's budget spent
 ]
@@ -222,6 +223,9 @@ class LoopResult(BaseModel):
     attempts: list[Attempt]  # the implementer's
     changed: list[str]  # paths in the final diff (a planted repro excluded)
     diff: str
+    # checks red then green on the unchanged code (`baseline`): a red run
+    # of one gets one more try, in the build and in the review gate's fixes
+    flaky: list[str] = []
     # the spec it ran against: an eval pairs a stored diff with this one,
     # never with a newer spec for the same bug (older runs have none)
     spec: Spec | None = None
@@ -466,14 +470,24 @@ def suites_note(rules: LoopRules) -> str:
 
 
 def run_checks(
-    rules: LoopRules, repro_cmd: str, worktree: Path, sandbox: Sandbox
+    rules: LoopRules,
+    repro_cmd: str,
+    worktree: Path,
+    sandbox: Sandbox,
+    flaky: list[str] | None = None,
 ) -> list[CheckResult]:
     """The repro first, then every check; all run, so one attempt gets all
-    the errors at once."""
+    the errors at once. A check in `flaky` (red, then green on the base)
+    that is red runs once more, and the second run counts."""
+
+    def once(name: str, cmd: str) -> CheckResult:
+        ran = sandbox(cmd, worktree, network=False)
+        if not ran.ok and name in (flaky or []):
+            ran = sandbox(cmd, worktree, network=False)
+        return CheckResult.of(name, ran)
+
     named = [("repro", repro_cmd), *[(c.name, c.cmd) for c in rules.checks]]
-    return [
-        CheckResult.of(n, sandbox(cmd, worktree, network=False)) for n, cmd in named
-    ]
+    return [once(n, cmd) for n, cmd in named]
 
 
 def keep_only_tests(rules: LoopRules, worktree: Path) -> tuple[list[str], list[str]]:
@@ -576,6 +590,7 @@ class Progress(BaseModel):
     # the approved test as a layer (`freeze`): the build starts from it and
     # reads the test from it, never from a tree an agent edited before
     frozen: str = ""
+    flaky: list[str] = []  # `baseline`: checks that went red, then green
 
 
 def freeze(p: Progress, worktree: Path) -> Progress:
@@ -600,7 +615,12 @@ def start_stage(
     source: Source = "github",
 ) -> Progress:
     """1. setup: fresh worktree, a planted repro copied in, install (the
-    only network). Failed: status setup_failed, the reason in `red`."""
+    only network). Failed: status setup_failed, the reason in `red`. Then,
+    when an agent writes the test, every check on the unchanged code
+    (`baseline`): one red there stops the run as base_red before any agent
+    is paid for. With a planted repro it is skipped: the repro sits in the
+    tree red by design, and a check that runs every test would see it (the
+    planted sets prove their base themselves: `eval bug-set`)."""
     if repro_file is None and not rules.tests:
         raise ValueError("an agent-written repro needs `tests` globs in [loop]")
     planted = [] if repro_file is None else [rules.planted_path(repro_file.name)]
@@ -623,7 +643,40 @@ def start_stage(
     p.setup_s = round(time.perf_counter() - start, 1)
     if not installed.ok:
         p.status, p.red = "setup_failed", installed
+    elif not planted:
+        red, p.flaky = baseline(rules, worktree, sandbox)
+        if red:
+            p.status, p.red = "base_red", _base_red(red)
+        p.setup_s = round(time.perf_counter() - start, 1)
     return p
+
+
+def baseline(
+    rules: LoopRules, worktree: Path, sandbox: Sandbox
+) -> tuple[list[CheckResult], list[str]]:
+    """Every check on the unchanged code, before any agent: a check that is
+    red here would fail every attempt (three paid tries, then `escalated`,
+    blamed on the change). A red check runs once more: green then, it is
+    flaky (a red run of it later gets the same second try); red again, it
+    is red on the base. (the red checks, the flaky ones' names)"""
+    red: list[CheckResult] = []
+    flaky: list[str] = []
+    for c in rules.checks:
+        if sandbox(c.cmd, worktree, network=False).ok:
+            continue
+        again = sandbox(c.cmd, worktree, network=False)
+        if again.ok:
+            flaky.append(c.name)
+        else:
+            red.append(CheckResult.of(c.name, again))
+    return red, flaky
+
+
+def _base_red(red: list[CheckResult]) -> CheckResult:
+    """The red checks of the base as one result: what the dev fixes first."""
+    output = "\n\n".join(f"{c.name}:\n{c.output}" for c in red)
+    seconds = sum(c.seconds for c in red)
+    return CheckResult(name="base", ok=False, seconds=seconds, output=output)
 
 
 def install(
@@ -706,6 +759,7 @@ def build_stage(
         failed=[p.red],
         instructions=instructions,
         frozen=p.frozen,
+        flaky=p.flaky,
     )
 
 
@@ -735,6 +789,7 @@ def pack(
         attempts=attempts,
         changed=changed,
         diff=diff(worktree, p.planted, base) if changed else "",
+        flaky=p.flaky,
         spec=spec,
     )
 
@@ -822,13 +877,15 @@ def fix(
     instructions: str = INSTRUCTIONS,
     context: tuple[str, ...] = (),
     frozen: str = "",
+    flaky: list[str] | None = None,
 ) -> list[Attempt]:
     """The implementer's attempts until repro and checks are green, at most
     MAX_ATTEMPTS: agent edits -> protected files and the repro put back ->
     checks. `failed`: what the first prompt shows (the red repro);
     `context`: more for every prompt, already fenced (the review gate's
     findings). `frozen`: the commit the repro is read from (else the
-    worktree as it is now)."""
+    worktree as it is now). `flaky`: checks that get a second run when red
+    (`baseline`)."""
     repro_cmd = repro_command(rules, repro)
     if frozen:
         originals = {p: git(worktree, "show", f"{frozen}:{p}").encode() for p in repro}
@@ -849,7 +906,7 @@ def fix(
         reverted += [p for p in repro if _differs(worktree, p, originals[p])]
         restore(worktree, reverted, originals)
         # back pressure: all checks in the sandbox, no network
-        checks = run_checks(rules, repro_cmd, worktree, sandbox)
+        checks = run_checks(rules, repro_cmd, worktree, sandbox, flaky)
         attempt = Attempt(
             n=n,
             summary=summary,
