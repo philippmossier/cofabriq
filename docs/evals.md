@@ -16,14 +16,17 @@ request with code and test files in it.
 | --- | --- |
 | candidates: one merged PR, code and tests, a single base (`eval real-set`) | 111 (109 bugs, 2 features; S 70, M 32, L 9) |
 | proven: the base green, the PR's tests red there and green with its code (`eval real-proof`) | 72/111 |
-| run so far, round-robin over the repos | 40 (all bugs) |
-| resolved: the loop green, and the PR's test files green on the agent's code | 17/40 [0.29, 0.58] |
-| by size: one code file / two or three / more | 15/28 [0.36, 0.70] / 2/10 [0.06, 0.51] / 0/2 |
-| per repo | more-itertools 6/8, pytest 4/8, pluggy 3/5, pydantic-settings 3/8, packaging 1/6, werkzeug 0/5 |
-| green, but the PR's tests red on it | 20/40 |
-| the agent's own test green on the merged fix (it tests what the fix changed) | 0.68 |
-| refine names a file the fix changed, first / in its top 3 | 38/40 / 40/40 |
+| run (k=1) | 72/72 (71 bugs, 1 feature) |
+| resolved: the loop green, and the PR's test files green on the agent's code | 31/72 [0.32, 0.55] |
+| by size: one code file / two or three / more | 28/50 [0.42, 0.69] / 3/16 [0.07, 0.43] / 0/6 [0.00, 0.39] |
+| per repo | more-itertools 10/12, pluggy 3/5, pydantic-settings 12/30, pytest 5/13, packaging 1/7, werkzeug 0/5 |
+| green, but the PR's tests red on it | 37/72 |
+| the agent's own test green on the merged fix (it tests what the fix changed) | 0.72 |
+| refine names a file the fix changed, first / in its top 3 | 67/72 / 72/72 |
 | cost per issue, refine and the loop | $0.47 |
+
+The first 40 (round-robin over the repos, cut by the agent plan's usage
+limit) gave 17/40; the other 32 came in a day later.
 
 How a case is run (`eval real`): refine reads the issue as first filed (the
 oldest revision of its body, no comments, open), the plan and test gates are
@@ -46,8 +49,10 @@ What it doesn't say:
   are red on lint, format or types at their base: the targets' `[loop]` was
   proposed on today's tip and pins today's tools, which older commits
   don't pass (pytest kept 13 of 33, werkzeug 5 of 16).
-- **40 of 72, not all.** The rest wait on the agent plan's usage limit;
-  the order is round-robin, so every repo is in the 40.
+- **k=1.** One run per issue; the interval is about the sample, not about
+  run-to-run variance.
+- **Uneven repos.** pydantic-settings is 30 of the 72; werkzeug (0/5) and
+  packaging (1/7) are small and low.
 - Python libraries only, mostly one-file fixes, one model in every role.
 
 ## After 0.9: firmer judges, intervals, base rates

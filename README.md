@@ -183,9 +183,9 @@ The issue goes in as first filed, the PR's tests are the hidden judge:
 
 | | |
 | --- | --- |
-| resolved: the PR's tests pass on the agent's fix | 17/40 [0.29, 0.58] |
-| the same for one-file fixes / two or three files | 15/28 / 2/10 |
-| the plan names a file the real fix changed, first | 38/40 |
+| resolved: the PR's tests pass on the agent's fix | 31/72 [0.32, 0.55] |
+| the same for one-file fixes / two or three files | 28/50 / 3/16 |
+| the plan names a file the real fix changed, first | 67/72 |
 | cost per issue, end to end | about $0.47 |
 
 A floor: no person at the gates, and a PR's tests also check its own
