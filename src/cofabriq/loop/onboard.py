@@ -94,6 +94,9 @@ not the git history: no git commands.
   lint); never the check that runs the tests.
 - protected: files a fix must never change: manifests, lockfiles, test,
   lint and type checker config.
+- fixtures: glob patterns matching test data the tests read (fixture files
+  or folders outside the test files): a test writer may change them, a fix
+  may not. Empty when the repo has none.
 - source and quote, for image, install, every check and every suite: the
   repo file the command comes from (package.json, Makefile,
   .github/workflows/ci.yml) and the line in it, copied exactly. Empty when
@@ -141,6 +144,7 @@ class Proposal(_Strict):
     tests: list[str]
     repro_checks: list[str]
     protected: list[str]
+    fixtures: list[str] = []
     notes: str
 
     def cited(self) -> list[tuple[str, Cited]]:
@@ -178,6 +182,7 @@ class Proposal(_Strict):
             checks=[Check(name=c.name, cmd=c.cmd.value) for c in self.checks],
             protected=self.protected,
             tests=self.tests,
+            fixtures=self.fixtures,
             repro_checks=self.repro_checks,
             suites=suites,
         )

@@ -100,8 +100,8 @@ a reviewer found the problems in <findings>, and each is proven by a test
 that fails now. All tests in {repro} have to pass. Change the code so that
 they do, with the smallest change that fixes the cause.
 
-- Do not change the tests or these files: {protected}. Changes to them
-  are reverted.
+- Do not change the tests or these files: {protected}, nor the test
+  fixtures ({fixtures}). Changes to them are reverted.
 - You cannot run commands. When you finish, the tests and {checks} run,
   and you get back what failed.
 - Follow the repository's CLAUDE.md if there is one.
@@ -223,7 +223,7 @@ def prove(
             summary, quote = got.summary, got.spec_quote.strip()
         except AgentError as exc:
             run, summary, error = None, "", str(exc)
-        reverted, tests = keep_only_tests(rules, worktree)
+        reverted, tests = keep_only_tests(rules, worktree, fixtures=False)
         declined = run is not None and not quote
         checks: list[CheckResult] = []
         ran = None

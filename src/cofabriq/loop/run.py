@@ -130,6 +130,9 @@ class LoopRules(BaseModel):
     checks: list[Check]
     protected: list[str] = []  # the agent's changes to these are reverted
     tests: list[str] = []  # globs: the only files the reproducer may write
+    # globs: test data the tests read; the test writer may change them, the
+    # implementer's changes to them are reverted
+    fixtures: list[str] = []
     repro_checks: list[str] = []  # checks (by name) a new repro must pass
     # the same for a feature's acceptance test (None: repro_checks); it may
     # use what the feature adds, so a type check can't gate it
@@ -293,8 +296,8 @@ acceptance test ({repro}) checks them and fails now. Change the code so
 that it passes, following the spec's plan, with what the feature needs and
 no more.
 
-- Do not change the acceptance test or these files: {protected}. Changes
-  to them are reverted.
+- Do not change the acceptance test or these files: {protected}, nor the
+  test fixtures ({fixtures}). Changes to them are reverted.
 - You cannot run commands. When you finish, the acceptance test, {checks}
   run, and you get back what failed.
 - Follow the repository's CLAUDE.md if there is one.
@@ -310,8 +313,8 @@ approved the spec below. The repro ({repro}) reproduces the bug and fails
 now. Change the code so that it passes, with the smallest change that fixes
 the cause.
 
-- Do not change the repro or these files: {protected}. Changes to them
-  are reverted.
+- Do not change the repro or these files: {protected}, nor the test
+  fixtures ({fixtures}). Changes to them are reverted.
 - You cannot run commands. When you finish, the repro, {checks} run, and
   you get back what failed.
 - Follow the repository's CLAUDE.md if there is one.
@@ -379,6 +382,7 @@ def prompt(
     text = instructions.format(
         repro=", ".join(repro),
         protected=", ".join(rules.protected) or "(none)",
+        fixtures=", ".join(rules.fixtures) or "(none)",
         checks=", ".join(c.name for c in rules.checks),
     )
     spec_part = fenced("spec", render_spec(spec))
@@ -490,13 +494,20 @@ def run_checks(
     return [once(n, cmd) for n, cmd in named]
 
 
-def keep_only_tests(rules: LoopRules, worktree: Path) -> tuple[list[str], list[str]]:
-    """A test writer's write boundary: every changed file but its tests put
-    back. (reverted paths, its test files)"""
+def keep_only_tests(
+    rules: LoopRules, worktree: Path, *, fixtures: bool = True
+) -> tuple[list[str], list[str]]:
+    """A test writer's write boundary: every changed file but its tests and
+    fixtures put back. (reverted paths, its test files) `fixtures=False`:
+    the fixtures put back too, for the review gate's proof writer, whose
+    test no person approves and whose fixture edit the implementer couldn't
+    undo."""
     after_agent(worktree)
-    reverted = [p for p in changed_paths(worktree) if not is_test(p, rules.tests)]
+    keep = rules.tests + (rules.fixtures if fixtures else [])
+    reverted = [p for p in changed_paths(worktree) if not is_test(p, keep)]
     restore(worktree, reverted, {})
-    return reverted, changed_paths(worktree)
+    tests = [p for p in changed_paths(worktree) if is_test(p, rules.tests)]
+    return reverted, tests
 
 
 def new_test_checks(
@@ -902,7 +913,11 @@ def fix(
             run, summary, error = None, "", str(exc)
         # write boundary: undo edits to protected files and the repro
         after_agent(worktree)
-        reverted = [p for p in changed_paths(worktree) if p in rules.protected]
+        reverted = [
+            p
+            for p in changed_paths(worktree)
+            if p not in repro and (p in rules.protected or is_test(p, rules.fixtures))
+        ]
         reverted += [p for p in repro if _differs(worktree, p, originals[p])]
         restore(worktree, reverted, originals)
         # back pressure: all checks in the sandbox, no network

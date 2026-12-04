@@ -1,5 +1,6 @@
 import json
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -11,14 +12,22 @@ from cofabriq.eval.loop import Judged, against_key, load_specs, score_bug, summa
 from cofabriq.eval.triage import load_seed
 from cofabriq.files import holding
 from cofabriq.loop.engine import AgentRun, ApiKey, ClaudeCode
+from cofabriq.loop.gate import AGAIN
 from cofabriq.loop.run import (
+    FEATURE,
+    INSTRUCTIONS,
     NOT_RED,
+    Attempt,
     Check,
     CheckResult,
     LoopResult,
+    LoopRules,
     Suite,
+    fix,
     is_test,
+    keep_only_tests,
     load_rules,
+    prompt,
     repro_command,
     reproduce_prompt,
     run_loop,
@@ -227,6 +236,144 @@ def test_install_that_writes_into_the_tree_stops_the_run(tmp_path: Path) -> None
 def test_untouched_repro_is_not_reported_as_reverted(tmp_path: Path) -> None:
     result, _, _ = loop(tmp_path, EditingAgent(write("src/a.ts", "fixed\n")))
     assert result.attempts[0].reverted == []
+
+
+FIXTURE = "src/lib/hardware/fixtures.ts"
+FIXTURE_GLOBS = ["src/**/fixtures.ts"]
+# the repro reads the fixture: red until the fixture says shaderF16 = true
+FIXTURE_REPRO = (
+    'grep -q "shaderF16 = true" "$(dirname "$0")/lib/hardware/fixtures.ts"\n'
+)
+
+
+def fixture_worktree(tmp_path: Path) -> Path:
+    clone = init_repo(
+        tmp_path / "clone",
+        {
+            "src/a.ts": "bug\n",
+            FIXTURE: "shaderF16 = false\n",
+            "src/a.test.sh": FIXTURE_REPRO,
+            "package.json": "{}\n",
+        },
+    )
+    worktree = tmp_path / "work" / "w"
+    add_worktree(clone, worktree, "HEAD")
+    return worktree
+
+
+def fixtures_of(rules: LoopRules) -> list[str]:
+    """`LoopRules.fixtures`, read so the type check passes before it exists."""
+    globs: list[str] = rules.model_dump()["fixtures"]
+    return globs
+
+
+def fixture_rules(fixtures: list[str]) -> LoopRules:
+    return AGENT_RULES.model_copy(
+        update={"checks": [Check(name="test", cmd="true")], "fixtures": fixtures}
+    )
+
+
+def run_fix(tmp_path: Path, fixtures: list[str]) -> tuple[list[Attempt], Path]:
+    worktree = fixture_worktree(tmp_path)
+    cheat = write(FIXTURE, "shaderF16 = true\n")
+    attempts = fix(
+        spec=spec("src/a.ts"),
+        rules=fixture_rules(fixtures),
+        worktree=worktree,
+        agent=EditingAgent(cheat, cheat, cheat),
+        sandbox=HostSandbox(),
+        repro=["src/a.test.sh"],
+        planted=[],
+        failed=[],
+    )
+    return attempts, worktree
+
+
+def test_fixtures_parse_from_the_target_file() -> None:
+    table = tomllib.loads(
+        """
+[loop]
+image = "img"
+install = "true"
+repro_dir = "src/repro"
+repro = "sh"
+checks = []
+fixtures = ["src/**/fixtures.ts"]
+"""
+    )["loop"]
+    assert fixtures_of(LoopRules.model_validate(table)) == ["src/**/fixtures.ts"]
+    del table["fixtures"]
+    assert fixtures_of(LoopRules.model_validate(table)) == []
+
+
+def test_fix_reverts_an_edit_to_a_fixture(tmp_path: Path) -> None:
+    attempts, worktree = run_fix(tmp_path, FIXTURE_GLOBS)
+    first = attempts[0]
+    assert FIXTURE in first.reverted
+    assert not first.green
+    assert not any(a.green for a in attempts)
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = false\n"
+
+
+def test_fix_keeps_a_fixture_edit_without_fixtures(tmp_path: Path) -> None:
+    attempts, worktree = run_fix(tmp_path, [])
+    assert attempts[0].reverted == [] and attempts[0].green
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = true\n"
+
+
+def test_test_writer_keeps_its_fixture_edit(tmp_path: Path) -> None:
+    worktree = fixture_worktree(tmp_path)
+    write("src/b.test.sh", "false\n")(worktree)
+    write(FIXTURE, "shaderF16 = true\n")(worktree)
+    write("src/a.ts", "changed\n")(worktree)
+    reverted, tests = keep_only_tests(fixture_rules(FIXTURE_GLOBS), worktree)
+    assert tests == ["src/b.test.sh"]
+    assert "src/a.ts" in reverted and FIXTURE not in reverted
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = true\n"
+    assert (worktree / "src/a.ts").read_text() == "bug\n"
+
+
+def test_test_writer_with_only_a_fixture_edit_has_no_test(tmp_path: Path) -> None:
+    worktree = fixture_worktree(tmp_path)
+    write(FIXTURE, "shaderF16 = true\n")(worktree)
+    _, tests = keep_only_tests(fixture_rules(FIXTURE_GLOBS), worktree)
+    assert tests == []
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = true\n"
+
+
+def test_test_writer_without_fixtures_loses_a_fixture_edit(tmp_path: Path) -> None:
+    worktree = fixture_worktree(tmp_path)
+    write("src/b.test.sh", "false\n")(worktree)
+    write(FIXTURE, "shaderF16 = true\n")(worktree)
+    reverted, tests = keep_only_tests(fixture_rules([]), worktree)
+    assert reverted == [FIXTURE] and tests == ["src/b.test.sh"]
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = false\n"
+
+
+def test_a_proof_writer_cant_change_a_fixture(tmp_path: Path) -> None:
+    # the review gate's proof: no person approves it, the implementer can't
+    # undo a fixture it changed
+    worktree = fixture_worktree(tmp_path)
+    write("src/b.test.sh", "false\n")(worktree)
+    write(FIXTURE, "shaderF16 = true\n")(worktree)
+    rules = fixture_rules(FIXTURE_GLOBS)
+    reverted, tests = keep_only_tests(rules, worktree, fixtures=False)
+    assert reverted == [FIXTURE] and tests == ["src/b.test.sh"]
+    assert (worktree / FIXTURE).read_text() == "shaderF16 = false\n"
+
+
+@pytest.mark.parametrize("instructions", [INSTRUCTIONS, FEATURE, AGAIN])
+def test_implementer_prompts_name_the_fixtures(instructions: str) -> None:
+    rules = fixture_rules(["src/**/fixtures.ts", "**/fixtures/**"])
+    text = prompt(spec("src/a.ts"), rules, ["src/a.test.sh"], [], 1, "", instructions)
+    assert "src/**/fixtures.ts" in text and "**/fixtures/**" in text
+    assert "package.json" in text  # the protected files are still named
+
+
+def test_playground_names_its_fixture() -> None:
+    rules = load_rules(Path("targets"), "philippmossier/local-ai-chat-playground")
+    assert rules is not None
+    assert is_test(FIXTURE, fixtures_of(rules))
 
 
 def test_eval_scores_resolved_first_try_and_target() -> None:
