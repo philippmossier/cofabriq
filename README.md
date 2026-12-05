@@ -9,8 +9,8 @@ decisions that matter. A tool devs point at their repo, not a review queue.
 
 You approve the plan and the failing test, an agent fixes the code in a
 sandbox, and a second agent reviews it. You get a draft PR and nothing is
-merged for you. Tried on a demo app with bugs planted on purpose, and on
-cofabriq's own code.
+merged for you. Tried on a demo app with bugs planted on purpose, on 72
+real issues from six Python libraries, and on cofabriq's own code.
 
 [Quickstart](#quickstart)
 
@@ -192,10 +192,16 @@ A floor: no person at the gates, and a PR's tests also check its own
 private names (two of four misses read by hand were that). Details:
 [docs/evals.md](docs/evals.md).
 
-On cofabriq itself: of 5 local tickets run through the loop, 4 changes
-reached `main` with 94-100% of their lines kept (all four edited on top,
-none as is), 1 run ended blocked by the review gate. That is 4 of the 22
-commits on `main` since the first run (`eval dogfood`).
+On cofabriq itself (0.10): local tickets run through the loop on its own
+code, each change matched line by line against what reached `main`
+(`eval dogfood`):
+
+| | |
+| --- | --- |
+| runs, Nov 17 to Dec 5 | 5 |
+| changes that reached `main` | 4, all edited on top, 94-100% of their lines kept |
+| runs that handed nothing back | 1, blocked by the review gate |
+| commits on `main` in that time that carry one | 4/22 |
 
 ## Quickstart
 
@@ -284,11 +290,15 @@ out and the notes say so), git, and a non-root user.
 - **A claim isn't evidence, a failing test is.** In a timed review of 10
   draft PRs, 3 of them wrong, the AI reviewer had flagged all 3 and I still
   merged 2 (one reviewer who skimmed without testing locally, so an
-  anecdote, not an eval): after a few green PRs a prose warning stops registering. So a
-  reviewer can only block a PR with a test that fails on it
-  ([ADR-008](docs/adr/008-only-a-red-test-blocks.md)). When it asks for
+  anecdote, not an eval): after a few green PRs a prose warning stops
+  registering. So a reviewer can only block a PR with a test that fails on
+  it ([ADR-008](docs/adr/008-only-a-red-test-blocks.md)). When it asks for
   changes, every concern it raises gets that chance, not only the ones it
   labels blockers: a wrong fix once slipped through as a "concern".
+- **The test is frozen, and so is its data.** The agent that fixes the
+  code can't change the approved test or the files it reads (`[loop]
+  fixtures`); a test writer's change to test data is shown apart in the
+  review and the PR body, so a test made green by its data reads as such.
 - **Safe on public repos.** Issue text is untrusted input. Code the agent
   writes runs only in a container without network
   ([ADR-007](docs/adr/007-agent-written-code-runs-only-in-a-sandbox.md)).
@@ -340,8 +350,8 @@ issues embedded first: `embed-issues --repo <r>`, then `triage <n> --repo
 session ([intake](docs/intake.md)). Every command:
 `uv run cofabriq --help`.
 
-Development: `make check` runs ruff, pyright (strict) and pytest, and the
-UI's checks when `ui/` changed. `make e2e` runs the viewer in a browser on
+Development: `make check` runs ruff, pyright (strict), the import layers
+and pytest, and the UI's checks when `ui/` changed. `make e2e` runs the viewer in a browser on
 recorded runs (seconds, free, in CI); `make journey` takes one live issue
 through the real UI and saves every page to review.
 
@@ -368,7 +378,8 @@ through the real UI and saves every page to review.
 - [ ] **0.10** on real work: the target's checks run on the unchanged code
       first (a red or flaky base is not the change's fault), a set of real
       issues filed after the model's cutoff and judged by their merged fix's
-      tests, and how much of cofabriq's own merged work cofabriq built
+      tests, and how much of cofabriq's own merged work cofabriq built (all
+      three in; next: per-test reports, three runs per real issue)
 - [ ] **0.11** proof, wider: every line of a spec with its source (an
       unsourced one is an assumption at the plan gate), the cases each eval
       change fixed and broke, a second reviewer model
@@ -381,8 +392,3 @@ through the real UI and saves every page to review.
 
 0.x releases: the CLI may still change. Decisions are recorded in
 [`docs/adr/`](docs/adr/) as they are made.
-
-## How this is built
-
-With Claude Code as a pair programmer. Architecture, scope and trade-offs are
-mine and written down as ADRs; every change is reviewed before it lands.
