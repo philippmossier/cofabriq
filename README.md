@@ -192,6 +192,11 @@ A floor: no person at the gates, and a PR's tests also check its own
 private names (two of four misses read by hand were that). Details:
 [docs/evals.md](docs/evals.md).
 
+On cofabriq itself: of 5 local tickets run through the loop, 4 changes
+reached `main` with 94-100% of their lines kept (all four edited on top,
+none as is), 1 run ended blocked by the review gate. That is 4 of the 22
+commits on `main` since the first run (`eval dogfood`).
+
 ## Quickstart
 
 On the demo app, a small local-first chat app with seeded issues. Read-only:
