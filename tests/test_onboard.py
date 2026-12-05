@@ -61,6 +61,14 @@ def proposal(**update: object) -> onboard.Proposal:
     return base.model_copy(update=update)
 
 
+def test_a_proposal_carries_its_fixtures_into_the_rules() -> None:
+    globs = ["tests/fixtures/**", "src/**/fixtures.ts"]
+    data = proposal().model_dump() | {"fixtures": globs}
+    rules = onboard.Proposal.model_validate(data).rules()
+    assert rules.model_dump()["fixtures"] == globs
+    assert proposal().rules().model_dump()["fixtures"] == []
+
+
 class Proposer:
     def __init__(self, answer: onboard.Proposal) -> None:
         self.answer = answer

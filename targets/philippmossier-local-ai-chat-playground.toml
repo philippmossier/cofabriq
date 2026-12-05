@@ -36,6 +36,8 @@ repro_dir = "src/repro"
 repro = "pnpm exec vitest run"
 # the reproducer writes only these; its test must pass types and lint
 tests = ["src/**/*.test.ts", "e2e/**/*.spec.ts"]
+# test data the tests read: the test writer may change it, a fix may not
+fixtures = ["src/**/fixtures.ts", "**/fixtures/**"]
 repro_checks = ["types", "lint"]
 # a feature's acceptance test may use what the feature adds: no type check yet
 acceptance_checks = ["lint"]
