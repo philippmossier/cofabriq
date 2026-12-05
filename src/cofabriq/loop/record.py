@@ -16,7 +16,7 @@ from cofabriq.loop.gate import Gated, Round
 from cofabriq.loop.handoff import Handoff
 from cofabriq.loop.refine import Route, Spec
 from cofabriq.loop.review import Review
-from cofabriq.loop.run import CheckResult, LoopResult, is_test
+from cofabriq.loop.run import CheckResult, LoopResult, is_test, load_rules
 from cofabriq.map import components as components_mod
 
 
@@ -62,7 +62,8 @@ def draft_for(
     evidence: int = 0,
 ) -> pr_mod.Draft:
     """The draft PR for a change, rated by the target's risk rules and
-    components."""
+    components, its fixtures shown apart from the change."""
+    rules = load_rules(targets_dir, repo)
     return pr_mod.draft(
         issue_title=title,
         spec=spec,
@@ -74,6 +75,7 @@ def draft_for(
         rounds=rounds,
         route=route,
         evidence=evidence,
+        fixtures=rules.fixtures if rules else None,
     )
 
 
