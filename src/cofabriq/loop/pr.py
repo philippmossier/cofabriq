@@ -29,7 +29,13 @@ from pydantic import BaseModel
 from cofabriq.issues.model import key_label
 from cofabriq.loop.gate import Round
 from cofabriq.loop.refine import Route, Spec
-from cofabriq.loop.review import Finding, Review, split_diff
+from cofabriq.loop.review import (
+    Finding,
+    Review,
+    fixture_globs,
+    split_diff,
+    split_fixtures,
+)
 from cofabriq.loop.run import Attempt, LoopResult, is_test
 from cofabriq.map.components import ComponentRules, component_of
 from cofabriq.targets import target_table
@@ -339,11 +345,25 @@ def render(
     review: Review | None,
     rounds: list[Round] | None = None,
     evidence: int = 0,
+    fixtures: list[str] | None = None,
 ) -> str:
     """The PR body for a green loop result; `rounds`: the review gate's;
-    `evidence`: how many screenshots the viewer holds for it."""
+    `evidence`: how many screenshots the viewer holds for it; `fixtures`:
+    the target's globs for files tests read (None or empty: the built-in
+    list), shown apart from the change."""
     rounds = rounds or []
-    tests, change = split_diff(result.diff, result.repro)
+    tests, rest = split_diff(result.diff, result.repro)
+    data, change = split_fixtures(rest, fixture_globs(fixtures or []))
+    fixture = (
+        [
+            "### Test data changed",
+            "The change edits files the tests read. Check that the test does"
+            " not pass only because its data was changed.",
+            code(_capped(data, DIFF), "diff"),
+        ]
+        if data
+        else []
+    )
     parts = [
         # a local ticket isn't on GitHub: "Fixes" would close another issue
         f"Fixes #{result.number}."
@@ -352,6 +372,7 @@ def render(
         _summary(result, risk, review, rounds, evidence),
         *_spec(spec),
         *_test(result, tests),
+        *fixture,
         "### The change",
         code(_capped(change, DIFF) or "(no code changes)", "diff"),
         *_rounds(rounds),
@@ -374,6 +395,7 @@ def draft(
     rounds: list[Round] | None = None,
     route: Route = "bug",
     evidence: int = 0,
+    fixtures: list[str] | None = None,
 ) -> Draft:
     risk = risk_of(result.changed, tests, risk_rules, components)
     kind = "Feature" if route == "feature" else "Fix"
@@ -385,5 +407,6 @@ def draft(
         review=review,
         rounds=rounds,
         evidence=evidence,
+        fixtures=fixtures,
     )
     return Draft(title=title, body=body, risk=risk, review=review)

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,9 @@ from cofabriq.eval.bugs import PlantedBug, load_bugs, planted_for
 from cofabriq.eval.loop import Judged, against_key, load_specs, score_bug, summarize
 from cofabriq.eval.triage import load_seed
 from cofabriq.files import holding
+from cofabriq.loop import pr as pr_mod
+from cofabriq.loop import record as record_mod
+from cofabriq.loop import review as review_mod
 from cofabriq.loop.engine import AgentRun, ApiKey, ClaudeCode
 from cofabriq.loop.gate import AGAIN
 from cofabriq.loop.run import (
@@ -34,6 +38,7 @@ from cofabriq.loop.run import (
 )
 from cofabriq.loop.sandbox import Podman, Ran, run_command, tail
 from cofabriq.loop.worktree import add_worktree, record_install, remove_worktree
+from cofabriq.map.components import ComponentRules
 from tests.builders import AGENT_RULES, REPRO, RULES, loop_result, setup, spec
 from tests.fakes import Edit, EditingAgent, HostSandbox, both, loop, write
 from tests.gitrepo import init_repo
@@ -374,6 +379,150 @@ def test_playground_names_its_fixture() -> None:
     rules = load_rules(Path("targets"), "philippmossier/local-ai-chat-playground")
     assert rules is not None
     assert is_test(FIXTURE, fixtures_of(rules))
+
+
+# Fixture edits are shown apart from the code, in the reviewer prompt and
+# the PR body: a test made to pass by changing its data is visible as such.
+CODE_LINE = "+cause_fixed_here = True"
+DATA_LINE = '+"cheated_fixture_value": 1'
+TEST_LINE = "+repro_test_line"
+
+
+def diff_block(path: str, line: str) -> str:
+    return (
+        f"diff --git a/{path} b/{path}\n"
+        "index 1111111..2222222 100644\n"
+        f"--- a/{path}\n"
+        f"+++ b/{path}\n"
+        "@@ -1 +1 @@\n"
+        "-old\n"
+        f"{line}\n"
+    )
+
+
+def fixture_result(data: str | None) -> LoopResult:
+    """A green change to src/app.py, the repro test and, if `data`, that
+    data file."""
+    blocks = [
+        diff_block("src/app.py", CODE_LINE),
+        *([diff_block(data, DATA_LINE)] if data else []),
+        diff_block("src/a.test.sh", TEST_LINE),
+    ]
+    changed = ["src/app.py", *([data] if data else []), "src/a.test.sh"]
+    return loop_result("green", 1, changed).model_copy(update={"diff": "".join(blocks)})
+
+
+def tag_block(text: str, tag: str) -> str:
+    found = re.search(rf"<{tag}>\n(.*?)\n</{tag}>", text, re.DOTALL)
+    assert found is not None, f"no <{tag}> block"
+    return found.group(1)
+
+
+def review_text(data: str | None, rules: LoopRules) -> str:
+    return review_mod.prompt(spec("src/app.py"), rules, fixture_result(data))
+
+
+def assert_prompt_splits(text: str) -> None:
+    code_diff = tag_block(text, "code_diff")
+    assert CODE_LINE in code_diff
+    assert DATA_LINE not in code_diff
+    assert DATA_LINE not in tag_block(text, "test_diff")
+    assert DATA_LINE in text  # in a block of its own
+    assert "test data" in text.lower()  # flagged
+
+
+def change_section(body: str) -> str:
+    assert "### The change" in body
+    after = body.split("### The change", 1)[1]
+    return re.split(r"\n### |\n<details", after, maxsplit=1)[0]
+
+
+def render_body(result: LoopResult) -> str:
+    risk = pr_mod.risk_of(
+        result.changed,
+        ["src/**/*.test.sh"],
+        pr_mod.RiskRules.model_validate({}),
+        ComponentRules.model_validate({}),
+    )
+    return pr_mod.render(spec=spec("src/app.py"), result=result, risk=risk, review=None)
+
+
+def assert_body_splits(body: str) -> None:
+    change = change_section(body)
+    assert CODE_LINE in change
+    assert DATA_LINE not in change
+    assert DATA_LINE in body  # its own section
+    assert "test data" in body.lower()  # flagged
+
+
+BUILT_IN = [
+    "tests/fixtures/profile.json",
+    "web/__fixtures__/user.json",
+    "pkg/testdata/input.txt",
+    "pkg/test-data/input.txt",
+]
+
+
+def test_review_prompt_shows_a_fixture_edit_apart() -> None:
+    assert_prompt_splits(review_text("tests/fixtures/profile.json", AGENT_RULES))
+
+
+def test_pr_body_shows_a_fixture_edit_apart() -> None:
+    assert_body_splits(render_body(fixture_result("tests/fixtures/profile.json")))
+
+
+@pytest.mark.parametrize("data", BUILT_IN)
+def test_built_in_fixture_folders_are_shown_apart(data: str) -> None:
+    assert_prompt_splits(review_text(data, AGENT_RULES))
+    assert_body_splits(render_body(fixture_result(data)))
+
+
+def test_target_fixtures_replace_the_built_in_list_in_the_prompt() -> None:
+    rules = fixture_rules(["data/**"])
+    assert_prompt_splits(review_text("data/profile.json", rules))
+    kept = review_text("tests/fixtures/x.json", rules)
+    assert DATA_LINE in tag_block(kept, "code_diff")
+
+
+def test_draft_for_splits_by_the_target_fixtures(tmp_path: Path) -> None:
+    targets = tmp_path / "targets"
+    targets.mkdir()
+    (targets / "o-r.toml").write_text(
+        """
+[loop]
+image = "img"
+install = "true"
+repro_dir = "src/repro"
+repro = "sh"
+checks = []
+tests = ["src/**/*.test.sh"]
+fixtures = ["data/**"]
+"""
+    )
+
+    def body(data: str) -> str:
+        return record_mod.draft_for(
+            targets,
+            "o/r",
+            title="t",
+            spec=spec("src/app.py"),
+            result=fixture_result(data),
+            tests=["src/**/*.test.sh"],
+            review=None,
+        ).body
+
+    assert_body_splits(body("data/profile.json"))
+    assert DATA_LINE in change_section(body("tests/fixtures/x.json"))
+
+
+def test_no_fixture_change_keeps_the_blocks_as_today() -> None:
+    result = fixture_result(None)
+    tests, code = review_mod.split_diff(result.diff, result.repro)
+    text = review_text(None, AGENT_RULES)
+    assert tag_block(text, "code_diff") == code
+    assert tag_block(text, "test_diff") == tests
+    change = change_section(render_body(result))
+    assert CODE_LINE in change and TEST_LINE not in change
 
 
 def test_eval_scores_resolved_first_try_and_target() -> None:
