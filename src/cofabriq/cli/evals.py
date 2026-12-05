@@ -30,6 +30,7 @@ from cofabriq.cli.common import (
 from cofabriq.config import get_settings
 from cofabriq.context.store import postgres
 from cofabriq.eval import dedupe, stats
+from cofabriq.eval import dogfood as dogfood_eval
 from cofabriq.eval import features as features_eval
 from cofabriq.eval import gate as gate_eval
 from cofabriq.eval import human as human_eval
@@ -750,6 +751,63 @@ def eval_sentinel(repo: str = PLAYGROUND) -> None:
                 alarms += 1
                 typer.echo(f"  false alarm {path.stem}/{key}: {v}")
     typer.echo(f"{target}: {checked} right changes checked, {alarms} false alarms")
+
+
+TAKEN = {
+    "as_is": "as is",
+    "edited": "edited",
+    "rewritten": "rewritten",
+    "not_taken": "not taken",
+    "no_change": "no change",
+}
+
+
+@eval_app.command("dogfood")
+def eval_dogfood(repo: str | None = None, json: bool = False) -> None:
+    """The dogfood count: of the changes cofabriq handed back on your own
+    repo, which reached its base branch, as is, edited (at least half of
+    its lines kept) or rewritten, matched line by line against the branch's
+    commits after each run; and how many of those commits carry one. A
+    count, not a rate, until there are enough runs for an interval. Needs
+    `[clone]` (`repo add`); free."""
+    settings = get_settings()
+    target = target_repo(repo)
+    source = refine_mod.clone_from(settings.targets_dir, target)
+    if source is None:
+        typer.echo(f"no [clone] for {target}: `repo add <path>` first", err=True)
+        raise typer.Exit(code=1)
+    found = dogfood_eval.count(
+        settings.runs_dir, target, source.path.expanduser(), source.branch
+    )
+    if json:
+        typer.echo(found.model_dump_json(indent=2))
+        return
+    if not found.rows:
+        typer.echo(f"{target}: no runs yet")
+        return
+    since = f"{found.rows[0].at:%Y-%m-%d}"
+    typer.echo(f"{target}: {len(found.rows)} runs since {since}, on {source.branch}")
+    for r in found.rows:
+        if r.taken == "no_change":
+            line = f"no change ({r.why})"
+        elif r.taken == "not_taken":
+            line = f"not taken ({r.lines} lines)"
+        else:
+            line = (
+                f"{TAKEN[r.taken]:<9}  {r.kept:>4.0%} of {r.lines:>4} lines  "
+                f"{r.commit} {r.subject[:60]}"
+            )
+        typer.echo(f"  {r.key:<5} {line}")
+    built = found.taken("as_is") + found.taken("edited")
+    typer.echo(
+        f"  built {built} (as is {found.taken('as_is')}, edited"
+        f" {found.taken('edited')}), rewritten {found.taken('rewritten')},"
+        f" not taken {found.taken('not_taken')}, no change {found.taken('no_change')}"
+    )
+    typer.echo(
+        f"  {source.branch}: {found.carrying} of {found.commits} commits since"
+        f" {since} carry a cofabriq change"
+    )
 
 
 @eval_app.command("feature-set")

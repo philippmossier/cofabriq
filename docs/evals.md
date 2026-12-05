@@ -55,6 +55,31 @@ What it doesn't say:
   packaging (1/7) are small and low.
 - Python libraries only, mostly one-file fixes, one model in every role.
 
+### What cofabriq built of its own repo
+
+`eval dogfood --repo philippmossier/cofabriq` (free). Every change
+cofabriq handed back on a local ticket of its own repo, matched line by line
+(added and removed, non-blank) against `main`'s commits after the run; the
+commit that kept most of the patch's lines took it. Counted from the run
+records, because the step commit on `main` is the dev's squash and says
+nothing about who wrote it.
+
+| Ticket | Run ended | On `main` | Lines kept |
+| --- | --- | --- | --- |
+| L1: "Take it" fails once the ticket ran again | approved | edited, in 0.9 step 4 | 94% of 54 |
+| L2: a local ticket can't be closed | approved | edited, in its own commit | 100% of 136 |
+| L3: a fixture edited to pass a wrong proof test | blocked (review gate) | no change handed back | - |
+| L4: `[loop] fixtures`, the boundary only | approved | edited, 0.10 step 3 | 99% of 152 |
+| L5: test data shown apart | approved | edited, 0.10 step 3b | 96% of 181 |
+
+Built: 4 of 5 runs, none as is, all four edited; 4 of the 22 commits on
+`main` since the first run carry one. "Edited" means at least half of the
+patch's lines are in the commit, and the commit changes those files further;
+"as is" needs the commit to change them exactly as the patch does. The
+edits on top were small: the proof writer kept away from fixtures (L4, a
+concern the reviewer raised), one shared diff splitter (L5), docs lines.
+A count, not a rate: five runs, every ticket written to be small.
+
 ## After 0.9: firmer judges, intervals, base rates
 
 The numbers below were measured again with a stricter judge, each rate with
