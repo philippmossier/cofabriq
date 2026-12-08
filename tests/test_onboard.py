@@ -15,6 +15,7 @@ from cofabriq.config import Settings
 from cofabriq.loop import onboard
 from cofabriq.loop.engine import AgentRun
 from cofabriq.loop.refine import CloneFrom, behind, clone_from, update_clone
+from cofabriq.loop.report import ReportRule
 from cofabriq.loop.run import Check, LoopRules, Suite
 from cofabriq.targets import own_target, target_table
 from tests.fakes import HostSandbox
@@ -229,9 +230,19 @@ def test_a_suite_that_goes_red_and_green_is_proven(tmp_path: Path) -> None:
     assert not (tmp_path / "work").exists()  # the worktree is gone
 
 
+def test_a_report_rule_that_writes_no_report_is_not_proven(tmp_path: Path) -> None:
+    # red by its exit code, but the loop would never count a new test as
+    # red: the report it asks for never appears
+    silent = rules().suites[0].model_copy(update={"report": ReportRule(format="junit")})
+    got = checked(tmp_path, rules(suites=[silent]))
+    assert not got.proven
+    assert (got.canaries[0].red, got.canaries[0].green) == (False, True)
+    assert "sh report: The test run left no report" in got.canaries[0].output
+
+
 def test_a_suite_that_never_fails_is_not_proven(tmp_path: Path) -> None:
     # `true` ignores the file it is given: a frozen red test would pass too
-    never_red = Suite(**{**rules().suites[0].model_dump(), "cmd": "true"})
+    never_red = rules().suites[0].model_copy(update={"cmd": "true"})
     got = checked(tmp_path, rules(suites=[never_red]))
     assert not got.proven
     assert (got.canaries[0].red, got.canaries[0].green) == (False, True)

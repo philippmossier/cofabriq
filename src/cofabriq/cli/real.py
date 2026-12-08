@@ -151,6 +151,8 @@ class RealRun(BaseModel):
 
     refined: refine_mod.Refined | None = None
     judged: loop_eval.Judged | None = None
+    # the judge test by test (0.10, a proof with flips and a report)
+    tests: real.PerTest | None = None
     error: str = ""
     # stopped before a verdict: the budget, or an agent error (a usage
     # limit, a timeout) in refine or ending a run that didn't go green;
@@ -244,22 +246,130 @@ def eval_real(
                 sandbox=sandbox,
                 route=case.route,
             )
-            judged = real.against_merge(result, worktree, case, found, sandbox)
+            judged, tests = real.against_merge(
+                result, worktree, case, found, sandbox, proofs[case.key].flips
+            )
         finally:
             worktree_mod.remove_worktree(clone, worktree)
         with lock:
             spent[0] += refined.run.cost_usd + result.cost_usd
-        return RealRun(refined=refined, judged=judged, cut=real.agent_cut(result))
+        return RealRun(
+            refined=refined, judged=judged, tests=tests, cut=real.agent_cut(result)
+        )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         runs = dict(zip([c.key for c in ready], pool.map(run, ready), strict=True))
     out = write_stamped(settings.real_dir, "run", _runs, runs)
     every = done | {k: r for k, r in runs.items() if _finished(r)}
-    _report([c for c in proven if c.key in every], every)
+    rejudged = newest_by_key(settings.real_dir, "rejudge-*.json", _rejudged)
+    _report([c for c in proven if c.key in every], every, rejudged)
     cut = sum(not _finished(r) for r in runs.values())
     if cut:
         typer.echo(f"  {cut} cut off (budget, agent error): run again to score them")
     typer.echo(f"  this run ${spent[0]:.2f}  -> {out}")
+
+
+_rejudged = TypeAdapter(real.Rejudged)
+_rejudges = TypeAdapter(dict[str, real.Rejudged])
+
+
+@eval_app.command("real-rejudge")
+def eval_real_rejudge(only: str | None = None, workers: int = 3) -> None:
+    """The stored runs of `eval real` judged again with per-test reports,
+    free (no agent; podman, an install per case): each run's change
+    replayed on its case's base, the agent's test alone (red for the bug
+    by its report, or why not), and for a green run the hidden tests test
+    by test against the newest proof's `flips` (`real-proof` again first,
+    for proofs from before them). Results in data/real/rejudge-*.json;
+    `eval real`'s report reads them for runs from before per-test
+    reports."""
+    settings = get_settings()
+    proofs = newest_by_key(settings.real_dir, "proof-*.json", _proof)
+    runs = newest_by_key(settings.real_dir, "run-*.json", _run, keep=_finished)
+    cases = pick_only(real.load_cases(REAL_SET), only, lambda c: c.key, "case")
+    todo = [
+        c
+        for c in cases
+        if (r := runs.get(c.key)) and r.judged and r.judged.result.repro
+    ]
+    missing = sum(proofs[c.key].flips is None for c in todo if c.key in proofs)
+    typer.echo(
+        f"{len(todo)} stored runs with a test of the agent's"
+        + (f"; {missing} proofs without flips: run real-proof" if missing else "")
+    )
+    rules = {r: _rules(r) for r in sorted({c.repo for c in todo})}
+    clones = {r: _clone(r) for r in rules if rules[r] is not None}
+
+    def one(case: real.RealCase) -> real.Rejudged | None:
+        found, judged = rules[case.repo], runs[case.key].judged
+        if found is None or judged is None:
+            return None
+        clone = clones[case.repo]
+        sandbox = run_mod.sandbox_for(found, case.repo)
+        slug = f"{repo_slug(case.repo)}-{case.number}"
+        worktree = settings.work_dir / f"real-rejudge-{slug}"
+        worktree_mod.add_worktree(clone, worktree, case.base)
+        try:
+            installed = run_mod.install(found, worktree, sandbox, [])
+            if not installed.ok:
+                return real.Rejudged(key=case.key, applied=False)
+            proof = proofs.get(case.key)
+            flips = proof.flips if proof else None
+            return real.rejudge(worktree, case, judged.result, found, sandbox, flips)
+        finally:
+            worktree_mod.remove_worktree(clone, worktree)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        got = dict(zip([c.key for c in todo], pool.map(one, todo), strict=True))
+    done = {k: v for k, v in got.items() if v is not None}
+    out = write_stamped(settings.real_dir, "rejudge", _rejudges, done)
+    valid = [c for c in cases if c.key in proofs and proofs[c.key].valid]
+    scored = sum(c.key in runs for c in valid)
+    _rejudge_report(todo, done, scored)
+    typer.echo(f"  -> {out}")
+
+
+def _rejudge_report(
+    cases: list[real.RealCase], done: dict[str, real.Rejudged], scored: int
+) -> None:
+    """Per case, then the totals; the resolved rates over every scored
+    case (`scored`: proven, with a finished run), as `eval real` counts."""
+    reds = [d for d in done.values() if d.repro is not None]
+    false_red = [d for d in reds if d.repro]
+    for c in cases:
+        d = done.get(c.key)
+        if d is None:
+            continue
+        repro = "-" if d.repro is None else "red" if not d.repro else "NOT RED"
+        line = f"  {c.key:<42} test {repro:<7}"
+        if not d.applied:
+            line += " change doesn't apply"
+        elif d.tests is not None:
+            t = d.tests
+            verdict = "resolved" if t.resolved else "names" if t.only_names else "red"
+            whole = "green" if d.judge and d.judge.ok else "red"
+            line += (
+                f" files {whole:<5} tests {t.fixed}/{t.flips} fixed, "
+                f"{len(t.broke)} broke, {len(t.broken)} unloaded  {verdict}"
+            )
+        typer.echo(line)
+        if d.repro:
+            typer.echo(f"      {d.repro.splitlines()[0][:150]}")
+    typer.echo(
+        f"  the agent's test, by its report: {len(reds) - len(false_red)} of "
+        f"{len(reds)} red for the bug, {len(false_red)} red for another reason"
+    )
+    judged = [d for d in done.values() if d.tests is not None]
+    if judged:
+        n = scored
+        whole = sum(bool(d.judge and d.judge.ok) for d in judged)
+        per = sum(d.tests.resolved for d in judged if d.tests)
+        names = sum(d.tests.only_names for d in judged if d.tests)
+        typer.echo(
+            f"  of {n} runs: resolved by whole files {stats.rate(whole, n)}, "
+            f"test by test {stats.rate(per, n)}; {names} more red only on a "
+            "name the merged fix added"
+        )
 
 
 def _finished(r: RealRun) -> bool:
@@ -274,9 +384,16 @@ def _finished(r: RealRun) -> bool:
     return not (r.cut or before_cut)
 
 
-def _report(cases: list[real.RealCase], runs: dict[str, RealRun]) -> None:
+def _report(
+    cases: list[real.RealCase],
+    runs: dict[str, RealRun],
+    rejudged: dict[str, real.Rejudged],
+) -> None:
+    """Per case and per group; the judge test by test next to the whole
+    files when there is one (the run's, else `real-rejudge`'s)."""
     scores: list[tuple[real.RealCase, loop_eval.BugResult]] = []
     hits: list[refine_eval.BugScore] = []
+    per_test: list[real.PerTest | None] = []
     for c in cases:
         r = runs[c.key]
         if r.refined is not None:
@@ -286,13 +403,25 @@ def _report(cases: list[real.RealCase], runs: dict[str, RealRun]) -> None:
             continue
         sc = loop_eval.score_bug(c, r.judged)
         scores.append((c, sc))
+        again = rejudged.get(c.key)
+        tests = r.tests or (again.tests if again else None)
+        per_test.append(tests)
         valid = {None: "-", True: "valid", False: "INVALID"}[sc.valid]
         verdict = "resolved" if sc.resolved else sc.status
         if sc.status == "green" and not sc.resolved:
             verdict = "judge red"
+        by_test = f"  tests {tests.fixed}/{tests.flips}" if tests else ""
         typer.echo(
             f"  {c.key:<42} {c.route:<7} {c.size}  test {valid:<7} {verdict:<10} "
-            f"{sc.attempts} tries  ${sc.cost_usd:.3f}"
+            f"{sc.attempts} tries  ${sc.cost_usd:.3f}{by_test}"
+        )
+    if any(per_test):
+        n = len(scores)
+        resolved = sum(t.resolved for t in per_test if t)
+        names = sum(t.only_names for t in per_test if t)
+        typer.echo(
+            f"  test by test: resolved {stats.rate(resolved, n)}, {names} more red "
+            f"only on a name the merged fix added ({sum(map(bool, per_test))} judged)"
         )
     groups = [
         ("all", [s for _, s in scores]),

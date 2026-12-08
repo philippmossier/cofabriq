@@ -28,8 +28,10 @@ from cofabriq.loop.run import (
     CheckResult,
     LoopResult,
     LoopRules,
+    Reported,
     is_test,
     repro_command,
+    run_tests,
 )
 from cofabriq.loop.sandbox import Sandbox
 from cofabriq.loop.worktree import (
@@ -151,19 +153,26 @@ def hidden_tests(
     """The reference test files from `commit` over the tree, run, then the
     tree's own versions put back (a file the tree didn't have removed
     again): green = the feature, or the fix, is there."""
+    ran = hidden_run(worktree, commit, tests, rules, sandbox).ran
+    return CheckResult.of("hidden", ran, keep_output=True)
+
+
+def hidden_run(
+    worktree: Path, commit: str, tests: list[str], rules: LoopRules, sandbox: Sandbox
+) -> Reported:
+    """`hidden_tests` with each test's outcome, when the suites report."""
     originals = {t: _maybe_read(worktree, t) for t in tests}
     try:
         for t in tests:
             reference = git(worktree, "show", f"{commit}:{t}")
             remove_in(worktree, t)
             write_in(worktree, t, reference.encode())
-        ran = sandbox(repro_command(rules, tests), worktree, network=False)
+        return run_tests(rules, tests, worktree, sandbox)
     finally:
         for t, data in originals.items():
             remove_in(worktree, t)
             if data is not None:
                 write_in(worktree, t, data)
-    return CheckResult.of("hidden", ran, keep_output=True)
 
 
 def _maybe_read(worktree: Path, path: str) -> bytes | None:

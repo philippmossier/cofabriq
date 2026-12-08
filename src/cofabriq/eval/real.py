@@ -21,13 +21,23 @@ from typing import Literal
 
 from pydantic import BaseModel, TypeAdapter
 
-from cofabriq.eval.features import hidden_tests, on_reference
+from cofabriq.eval.features import hidden_run, on_reference
 from cofabriq.eval.loop import Judged
 from cofabriq.git import git, try_git
 from cofabriq.issues.github import Fixed
 from cofabriq.issues.model import Issue
 from cofabriq.loop.refine import Route
-from cofabriq.loop.run import CheckResult, LoopResult, LoopRules, baseline, is_test
+from cofabriq.loop.report import Report
+from cofabriq.loop.run import (
+    NOT_RED,
+    CheckResult,
+    LoopResult,
+    LoopRules,
+    baseline,
+    is_test,
+    not_red_why,
+    run_tests,
+)
 from cofabriq.loop.sandbox import Sandbox
 from cofabriq.loop.worktree import reset_hard
 
@@ -195,18 +205,23 @@ def _changed(worktree: Path, case: RealCase) -> list[str]:
 
 class Proof(BaseModel):
     """One case checked on its base: every check green (twice red = not),
-    the hidden tests red there, green with the reference's code."""
+    the hidden tests red there, green with the reference's code. `flips`
+    (with per-test reports): the hidden tests that are not green on the
+    base (failed, or never ran: their file didn't load) and green with the
+    reference, the ones the fix made pass; None in proofs from before."""
 
     key: str
     checks: list[CheckResult]  # the checks red on the base
     flaky: list[str]
     red: CheckResult  # the hidden tests on the base
     green: CheckResult | None  # with the reference applied; None: no apply
+    flips: list[str] | None = None
 
     @property
     def valid(self) -> bool:
         fixed = self.green is not None and self.green.ok
-        return not self.checks and not self.red.ok and fixed
+        flipped = self.flips is None or bool(self.flips)
+        return not self.checks and not self.red.ok and fixed and flipped
 
     @property
     def reason(self) -> str:
@@ -216,18 +231,132 @@ class Proof(BaseModel):
             return "hidden tests green on the base"
         if self.green is None:
             return "reference doesn't apply"
-        return "" if self.green.ok else "hidden tests red with the reference"
+        if not self.green.ok:
+            return "hidden tests red with the reference"
+        return "no hidden test flips (reports)" if self.flips == [] else ""
 
 
 def prove(worktree: Path, case: RealCase, rules: LoopRules, sandbox: Sandbox) -> Proof:
     """On an installed worktree at the case's base; leaves it there."""
     red_checks, flaky = baseline(rules, worktree, sandbox)
-    red = hidden_tests(worktree, case.merge, case.tests, rules, sandbox)
+    on_base = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+    red = CheckResult.of("hidden", on_base.ran, keep_output=True)
     green: CheckResult | None = None
+    flips: list[str] | None = None
     if apply_reference(worktree, case):
-        green = hidden_tests(worktree, case.merge, case.tests, rules, sandbox)
+        fixed = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+        green = CheckResult.of("hidden", fixed.ran, keep_output=True)
+        flips = flipped(on_base.report, fixed.report)
     reset_hard(worktree, case.base)
-    return Proof(key=case.key, checks=red_checks, flaky=flaky, red=red, green=green)
+    return Proof(
+        key=case.key, checks=red_checks, flaky=flaky, red=red, green=green, flips=flips
+    )
+
+
+def flipped(base: Report | None, fixed: Report | None) -> list[str] | None:
+    """The tests green with the fix and not on the base (failed there, or
+    not run: a file that didn't load); None without both reports."""
+    if base is None or fixed is None:
+        return None
+    green_on_base = {t.id for t in base.tests if t.outcome in ("passed", "skipped")}
+    return [
+        t.id for t in fixed.tests if t.outcome == "passed" and t.id not in green_on_base
+    ]
+
+
+# a failure that names what's missing: an import, an attribute, a name, a
+# keyword argument (`TypeError: f() got an unexpected keyword argument 'x'`)
+_NAMED = re.compile(
+    r"cannot import name '(\w+)'|has no attribute '(\w+)'|name '(\w+)' is not "
+    r"defined|No module named '[\w.]*?(\w+)'|unexpected keyword argument '(\w+)'"
+)
+
+
+class PerTest(BaseModel):
+    """The hidden tests on the agent's code, test by test, against the
+    proof's `flips`. Resolved: every flip green, nothing else red, every
+    file loaded. `names`: the failing tests (or files) whose failure names
+    something the merged fix added and the agent's change doesn't have (a
+    private helper, a new keyword): the judge asks for the merged fix's
+    exact API, which the issue may never have named. Counted apart."""
+
+    flips: int
+    fixed: int  # flips green on the agent's code
+    not_fixed: list[str]  # flips not green
+    broke: list[str]  # red, not a flip: green with the reference and the base
+    broken: list[str]  # test files that didn't load
+    names: list[str]  # of the above: failing on a name only the fix added
+
+    @property
+    def resolved(self) -> bool:
+        return self.fixed == self.flips and not self.broke and not self.broken
+
+    @property
+    def only_names(self) -> bool:
+        """Not resolved, and every failure is on a name only the merged fix
+        added."""
+        failing = {*self.not_fixed, *self.broke, *self.broken}
+        return not self.resolved and all(self._named(i) for i in failing)
+
+    def _named(self, test_id: str) -> bool:
+        """On the names list, or in a file there (a file that didn't load
+        on such a name: none of its tests ran)."""
+        return test_id in self.names or any(in_file(test_id, f) for f in self.names)
+
+
+def in_file(test_id: str, file_id: str) -> bool:
+    """A test's id under a file's (JUnit: `tests.test_x` holds
+    `tests.test_x::t` and `tests.test_x.T::t`)."""
+    module = test_id.split("::")[0]
+    return module == file_id or module.startswith(f"{file_id}.")
+
+
+def per_test(
+    report: Report, flips: list[str], fix_added: str, agent_added: str
+) -> PerTest:
+    """`report`: the hidden tests on the agent's code; `fix_added` and
+    `agent_added`: the lines the merged fix and the agent's change add."""
+    outcome = {t.id: t.outcome for t in report.tests}
+    flip_set = set(flips)
+    not_fixed = [f for f in flips if outcome.get(f) != "passed"]
+    broke = [t.id for t in report.failed if t.id not in flip_set]
+    failing = {t.id: t.message for t in [*report.tests, *report.broken]}
+
+    def only_in_fix(message: str) -> bool:
+        m = _NAMED.search(message)
+        name = next((g for g in m.groups() if g), "") if m else ""
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        return (
+            bool(name) and bool(word.search(fix_added)) and not word.search(agent_added)
+        )
+
+    names = [
+        i
+        for i in [*not_fixed, *broke, *(b.id for b in report.broken)]
+        if only_in_fix(failing.get(i, ""))
+    ]
+    return PerTest(
+        flips=len(flips),
+        fixed=len(flips) - len(not_fixed),
+        not_fixed=not_fixed,
+        broke=broke,
+        broken=[b.id for b in report.broken],
+        names=names,
+    )
+
+
+def added_lines(patch: str) -> str:
+    """The lines a unified diff adds, joined (file headers left out)."""
+    return "\n".join(
+        ln[1:]
+        for ln in patch.splitlines()
+        if ln.startswith("+") and not ln.startswith("+++")
+    )
+
+
+def fix_added(worktree: Path, case: RealCase) -> str:
+    """The code lines the merged fix adds (its test files left out)."""
+    return added_lines(git(worktree, "diff", case.base, case.merge, "--", *case.files))
 
 
 def agent_cut(result: LoopResult) -> bool:
@@ -243,13 +372,84 @@ def against_merge(
     case: RealCase,
     rules: LoopRules,
     sandbox: Sandbox,
-) -> Judged:
+    flips: list[str] | None = None,
+) -> tuple[Judged, PerTest | None]:
     """Judge: the fix's own test files (from the merge) on the agent's code,
-    when it went green. Valid: the agent's test on the merge, the fix as
+    when it went green, as whole files and (with the proof's `flips` and a
+    report) test by test. Valid: the agent's test on the merge, the fix as
     it was made: green = it tests what the fix changed. Resets the code."""
-    judge, valid = None, None
+    judge, valid, tests = None, None, None
     if result.status == "green":
-        judge = hidden_tests(worktree, case.merge, case.tests, rules, sandbox)
+        judge, tests = _judge(worktree, case, result, rules, sandbox, flips)
     if result.repro:  # last: it resets the code
         valid = on_reference(worktree, case.merge, result.repro, rules, sandbox)
-    return Judged(result=result, judge=judge, valid=valid)
+    return Judged(result=result, judge=judge, valid=valid), tests
+
+
+def _judge(
+    worktree: Path,
+    case: RealCase,
+    result: LoopResult,
+    rules: LoopRules,
+    sandbox: Sandbox,
+    flips: list[str] | None,
+) -> tuple[CheckResult, PerTest | None]:
+    hidden = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+    judge = CheckResult.of("hidden", hidden.ran, keep_output=True)
+    if not flips or hidden.report is None:
+        return judge, None
+    fix = fix_added(worktree, case)
+    return judge, per_test(hidden.report, flips, fix, added_lines(result.diff))
+
+
+class Rejudged(BaseModel):
+    """A stored green run judged again (`eval real-rejudge`): its change
+    replayed on the case's base. `repro`: the agent's test alone on the
+    base, by its report ("" red for the bug, else why not; None without a
+    report); `judge` whole files as before, `tests` test by test."""
+
+    key: str
+    applied: bool
+    repro: str | None = None
+    judge: CheckResult | None = None
+    tests: PerTest | None = None
+
+
+def rejudge(
+    worktree: Path,
+    case: RealCase,
+    result: LoopResult,
+    rules: LoopRules,
+    sandbox: Sandbox,
+    flips: list[str] | None,
+) -> Rejudged:
+    """On an installed worktree at the case's base; leaves it there. The
+    agent's test files first (its red, by the report), then, for a green
+    run, the rest of its change and the hidden tests on that."""
+    repro: str | None = None
+    if result.repro and _apply(worktree, result.diff, include=result.repro):
+        ran = run_tests(rules, result.repro, worktree, sandbox)
+        repro = not_red_why(ran, NOT_RED) if ran.report is not None else None
+    if result.status != "green":
+        reset_hard(worktree, case.base)
+        return Rejudged(key=case.key, applied=True, repro=repro)
+    if not _apply(worktree, result.diff, exclude=result.repro):
+        reset_hard(worktree, case.base)
+        return Rejudged(key=case.key, applied=False, repro=repro)
+    judge, tests = _judge(worktree, case, result, rules, sandbox, flips)
+    reset_hard(worktree, case.base)
+    return Rejudged(key=case.key, applied=True, repro=repro, judge=judge, tests=tests)
+
+
+def _apply(
+    worktree: Path,
+    patch: str,
+    include: list[str] | None = None,
+    exclude: list[str] | None = None,
+) -> bool:
+    """Part of a stored diff on the tree: only `include`'s paths, or all
+    but `exclude`'s."""
+    flags = [*(f"--include={p}" for p in include or [])]
+    flags += [f"--exclude={p}" for p in exclude or []]
+    ok, _ = try_git(worktree, "apply", "--whitespace=nowarn", *flags, input=patch)
+    return ok

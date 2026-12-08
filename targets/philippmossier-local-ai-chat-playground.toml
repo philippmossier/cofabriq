@@ -56,6 +56,7 @@ checks = [
 name = "vitest"
 suffix = ".test.ts"
 cmd = "pnpm exec vitest run"
+report = { format = "junit", cmd = "pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit=$COFABRIQ_REPORT" }
 dir = "src/repro"
 about = "logic in Node, no browser: functions, reducers, stores"
 # `cofabriq repo check` (0.9): proof that this suite can go red at all
@@ -67,6 +68,7 @@ canary_pass = 'import { expect, test } from "vitest"; test("canary", () => { exp
 name = "playwright"
 suffix = ".spec.ts"
 cmd = "pnpm exec playwright test --retries=0 --reporter=line"
+report = { format = "junit", cmd = "PLAYWRIGHT_JUNIT_OUTPUT_FILE=$COFABRIQ_REPORT pnpm exec playwright test --retries=0 --reporter=line,junit" }
 dir = "e2e/repro"
 about = "the app in Chromium on the fake engine (no model, no GPU), for what only shows in the UI: clicks, keys, focus, layout, links; see e2e/smoke.spec.ts"
 canary_name = "cofabriq-canary.spec.ts"

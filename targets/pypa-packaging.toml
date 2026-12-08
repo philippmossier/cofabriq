@@ -32,6 +32,7 @@ repro_checks = [
 name = "unit"
 suffix = ".py"
 cmd = ".venv/bin/python -m pytest"
+report = { format = "junit", cmd = ".venv/bin/python -m pytest --continue-on-collection-errors --junitxml=$COFABRIQ_REPORT" }
 dir = "tests"
 about = "pytest unit tests of the packaging library (versions, specifiers, markers, requirements, tags, metadata, ...); files named tests/test_*.py"
 canary_name = "test_canary.py"

@@ -32,6 +32,7 @@ repro_checks = [
 name = "unit"
 suffix = ".py"
 cmd = "uv run --frozen --offline pytest"
+report = { format = "junit", cmd = "uv run --frozen --offline pytest --continue-on-collection-errors --junitxml=$COFABRIQ_REPORT" }
 dir = "testing"
 about = "pytest tests of pluggy's PluginManager, hook specs/impls, hook callers, wrappers and results; file name must start with test_."
 canary_name = "test_canary.py"

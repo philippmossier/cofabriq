@@ -34,7 +34,15 @@ from cofabriq.issues.model import check_repo
 from cofabriq.loop.engine import Agent, AgentRun
 from cofabriq.loop.pr import RiskRules
 from cofabriq.loop.refine import CloneFrom, clone_from
-from cofabriq.loop.run import Check, CheckResult, LoopRules, Suite, install
+from cofabriq.loop.run import (
+    Check,
+    CheckResult,
+    LoopRules,
+    Suite,
+    install,
+    not_red_why,
+    run_suite,
+)
 from cofabriq.loop.sandbox import Sandbox
 from cofabriq.loop.sentinel import Sentinel
 from cofabriq.loop.worktree import (
@@ -583,13 +591,25 @@ def _canary(suite: Suite, worktree: Path, commit: str, sandbox: Sandbox) -> Cana
     cmd = f"{suite.cmd} {shlex.quote(rel)}"
     write_in(worktree, rel, fail.encode())
     failed = sandbox(cmd, worktree, network=False)
+    # a suite with a `report` rule: its report has to say the canary failed
+    # as a test (the loop counts a new test as red only that way)
+    why = _report_why(suite, rel, worktree, sandbox) if suite.report else ""
     remove_in(worktree, rel)  # the run may have left a link in its place
     write_in(worktree, rel, ok.encode())
     passed = sandbox(cmd, worktree, network=False)
     reset_hard(worktree, commit)
     remove_in(worktree, rel)  # in an ignored folder, the reset keeps it
-    wrong = failed.output if failed.ok else passed.output if not passed.ok else ""
-    return Canary(suite=suite.name, red=not failed.ok, green=passed.ok, output=wrong)
+    red = not failed.ok and not why
+    wrong = why or (failed.output if failed.ok else "")
+    wrong = wrong or (passed.output if not passed.ok else "")
+    return Canary(suite=suite.name, red=red, green=passed.ok, output=wrong)
+
+
+def _report_why(suite: Suite, rel: str, worktree: Path, sandbox: Sandbox) -> str:
+    """Why the failing canary's reported run isn't a red test ("" if it is)."""
+    reported = run_suite(suite, [rel], worktree, sandbox)
+    why = not_red_why(reported, "The failing canary passed with its report rule.")
+    return f"[[loop.suites]] {suite.name} report: {why}" if why else ""
 
 
 def config_hash(path: Path) -> str:

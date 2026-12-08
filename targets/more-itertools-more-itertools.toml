@@ -49,6 +49,7 @@ cmd = "PYTHONDONTWRITEBYTECODE=1 .venv/bin/coverage run --include=\"more_itertoo
 name = "unit"
 suffix = ".py"
 cmd = ".venv/bin/python -B -m unittest -v"
+report = { format = "unittest" }
 dir = "tests"
 about = "unittest.TestCase tests for the itertools helpers in more_itertools (more.py and recipes.py); file names must start with test_."
 canary_name = "test_canary.py"

@@ -38,6 +38,7 @@ from pydantic import BaseModel
 
 from cofabriq import tracing
 from cofabriq.files import holding
+from cofabriq.loop.report import REPORT_ENV, REPORT_FILE
 from cofabriq.loop.worktree import UnsafePath, install_paths
 
 TAIL = 4000  # characters of output kept from a failing command
@@ -50,12 +51,22 @@ class Ran(BaseModel):
     ok: bool
     seconds: float
     output: str  # the tail of stdout + stderr, ANSI codes stripped
+    # a reported run's whole output (up to FULL): unittest's report is its
+    # `-v` lines, and a big suite's are past the tail
+    full: str = ""
+
+
+FULL = 4_000_000  # characters of a reported run's whole output kept
 
 
 class Sandbox(Protocol):
-    """Runs `cmd` (a shell line) in `worktree`, with or without network."""
+    """Runs `cmd` (a shell line) in `worktree`, with or without network.
+    `report`: a host folder the command sees as /report, `$COFABRIQ_REPORT`
+    a file in it (`loop/report.py`), and the whole output kept in `full`."""
 
-    def __call__(self, cmd: str, worktree: Path, *, network: bool) -> Ran: ...
+    def __call__(
+        self, cmd: str, worktree: Path, *, network: bool, report: Path | None = None
+    ) -> Ran: ...
 
 
 @dataclass(frozen=True)
@@ -74,7 +85,13 @@ class Podman:
         return self.lock or LOCKS / f"cofabriq-{self.target}.lock"
 
     def command(
-        self, cmd: str, worktree: Path, *, network: bool, name: str = ""
+        self,
+        cmd: str,
+        worktree: Path,
+        *,
+        network: bool,
+        name: str = "",
+        report: Path | None = None,
     ) -> list[str]:
         """`podman run` of one shell line in a new container, as argv.
 
@@ -104,8 +121,11 @@ class Podman:
             f"--pids-limit={self.pids}",
             f"--memory={self.memory}",
             # the worktree is the only host folder the container sees, as /app
+            # (and a test run's empty report folder, outside it: the report
+            # never shows in the diff)
             "--volume",
             f"{root}:/app",
+            *_report(report),
             *_read_only_git(root),
             *([] if network else _install_overlays(root)),
             "--workdir",
@@ -149,7 +169,9 @@ class Podman:
             line,  # the shell line runs inside the container, never on the host
         ]
 
-    def __call__(self, cmd: str, worktree: Path, *, network: bool) -> Ran:
+    def __call__(
+        self, cmd: str, worktree: Path, *, network: bool, report: Path | None = None
+    ) -> Ran:
         attributes = {
             "cofabriq.sandbox.command": cmd,  # the target's own line, no secret
             "cofabriq.sandbox.image": self.image,
@@ -157,10 +179,16 @@ class Podman:
         }
         with tracing.span("sandbox.run", attributes, code=Podman.__call__) as span:
             name = f"cofabriq-{uuid.uuid4().hex[:12]}"
-            argv = self.command(cmd, worktree, network=network, name=name)
+            argv = self.command(
+                cmd, worktree, network=network, name=name, report=report
+            )
             with holding(self.lock_file(), alone=network):
                 ran = run_command(
-                    argv, worktree, self.timeout_s, lambda: self._remove(name)
+                    argv,
+                    worktree,
+                    self.timeout_s,
+                    lambda: self._remove(name),
+                    full=report is not None,
                 )
             span.set_attribute("cofabriq.sandbox.ok", ran.ok)  # red can be the goal
             tracing.capture(span, output=ran.output)
@@ -175,6 +203,19 @@ class Podman:
             timeout=60,
             check=False,
         )
+
+
+def _report(folder: Path | None) -> list[str]:
+    """A test run's report folder as /report, `$COFABRIQ_REPORT` the file
+    in it (`loop/report.py`); nothing for any other command."""
+    if folder is None:
+        return []
+    return [
+        "--volume",
+        f"{folder.resolve()}:/report",
+        "--env",
+        f"{REPORT_ENV}=/report/{REPORT_FILE}",
+    ]
 
 
 def _read_only_git(root: Path) -> list[str]:
@@ -209,7 +250,10 @@ def run_command(
     cwd: Path,
     timeout_s: float,
     on_timeout: Callable[[], None] | None = None,
+    *,
+    full: bool = False,
 ) -> Ran:
+    """`full`: the whole output kept too (a reported test run)."""
     start = time.perf_counter()
     try:
         done = subprocess.run(
@@ -229,6 +273,7 @@ def run_command(
         ok=ok,
         seconds=round(time.perf_counter() - start, 1),
         output=tail(output),
+        full=_ANSI.sub("", output)[:FULL] if full else "",
     )
 
 
