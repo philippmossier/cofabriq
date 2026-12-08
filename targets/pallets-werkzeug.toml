@@ -1,6 +1,9 @@
 # pallets/werkzeug, a repo of the real-issue set (0.10, `cofabriq eval
 # real-set`). `[loop]` as `repo add` proposed it at 0f43c6e (one repair
-# round), proven by `repo check`, read, unedited.
+# round), proven by `repo check`, read, unedited. Added by hand since: the
+# suite's per-test `report`, and the format check without Markdown (its
+# pre-commit hook formats Python files only; 11 older bases had a README
+# today's check called unformatted).
 
 [loop]
 image = "python:3.14-bookworm"
@@ -10,7 +13,7 @@ repro = ".venv/bin/pytest -v --tb=short"
 checks = [
     { name = "types", cmd = ".venv/bin/mypy" },
     { name = "lint", cmd = ".venv/bin/ruff check --no-fix" },
-    { name = "format", cmd = ".venv/bin/ruff format --check" },
+    { name = "format", cmd = ".venv/bin/ruff format --check --extend-exclude '*.md'" },
     { name = "test", cmd = ".venv/bin/pytest -v --tb=short" },
 ]
 protected = [

@@ -1,6 +1,7 @@
 # pydantic/pydantic-settings, a repo of the real-issue set (0.10,
 # `cofabriq eval real-set`). `[loop]` as `repo add` proposed it at d009df9
-# (one repair round), proven by `repo check`, read, unedited. The two
+# (one repair round), proven by `repo check`, read; the suite's per-test
+# `report` added by hand. The two
 # deselected tests need symlinks out of the secrets folder, which the
 # sandbox's overlays don't give (red on the base, unrelated to any fix).
 

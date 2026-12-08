@@ -15,7 +15,8 @@ from cofabriq.eval import loop as loop_eval
 from cofabriq.eval import onboard as onboard_eval
 from cofabriq.eval import real, stats
 from cofabriq.eval import refine as refine_eval
-from cofabriq.files import newest_by_key, write_atomic, write_stamped
+from cofabriq.files import every_by_key, newest_by_key, write_atomic, write_stamped
+from cofabriq.loop import pins
 from cofabriq.loop import refine as refine_mod
 from cofabriq.loop import run as run_mod
 from cofabriq.loop import worktree as worktree_mod
@@ -32,6 +33,13 @@ def _rules(repo: str) -> run_mod.LoopRules | None:
     if rules is None:
         typer.echo(f"  {repo:<36} skipped: no [loop] in targets/")
     return rules
+
+
+def _at_base(case: real.RealCase, clone: Path) -> run_mod.LoopRules | None:
+    """The case's rules with the tool versions its base pinned: the checks
+    run what the repo ran then (`loop/pins.py`)."""
+    targets = get_settings().targets_dir
+    return run_mod.load_rules(targets, case.repo, pins.at(clone, case.base))
 
 
 def _clone(repo: str) -> Path:
@@ -112,10 +120,11 @@ def eval_real_proof(only: str | None = None, workers: int = 3) -> None:
     clones = {r: _clone(r) for r in rules if rules[r] is not None}
 
     def prove(case: real.RealCase) -> real.Proof | None:
-        found = rules[case.repo]
-        if found is None:
+        if rules[case.repo] is None:
             return None
         clone = clones[case.repo]
+        found = _at_base(case, clone)
+        assert found is not None
         sandbox = run_mod.sandbox_for(found, case.repo)
         slug = f"{repo_slug(case.repo)}-{case.number}"
         worktree = settings.work_dir / f"real-proof-{slug}"
@@ -170,6 +179,7 @@ def eval_real(
     workers: int = 3,
     budget: float = typer.Option(25.0, help="Stop starting cases past this (USD)."),
     again: bool = typer.Option(False, help="Run cases that have a result too."),
+    rounds: int = typer.Option(1, min=1, max=5, help="Results per case (k)."),
 ) -> None:
     """Refine and the loop on each proven case (the newest proof valid),
     the issue as first filed, the gates approved as written: resolved = the
@@ -179,22 +189,26 @@ def eval_real(
     with its Wilson interval. Paid (refine about $0.17, the loop $0.10 to
     $0.30 per case); no case starts once `budget` is spent, and the cases
     go round-robin over the repos, so a cut-off run samples every one. A
-    case with a result is not run again (`--again`: it is); the report
-    covers every case's newest result. Results in data/real/run-*.json."""
+    case with `rounds` results is not run again (`--again`: one more each);
+    `--rounds k` runs each case until it has k (one round per pass, each
+    its own file), and the report pools them: every result counts, plus
+    the cases resolved in all k and in any. Results in
+    data/real/run-*.json."""
     settings = get_settings()
     proofs = newest_by_key(settings.real_dir, "proof-*.json", _proof)
     cases = pick_only(real.load_cases(REAL_SET), only, lambda c: c.key, "case")
     proven = real.interleave(
         [c for c in cases if c.key in proofs and proofs[c.key].valid]
     )
-    # a case run before (not cut off by a budget) isn't paid for again
-    done = newest_by_key(settings.real_dir, "run-*.json", _run, keep=_finished)
-    ready = [c for c in proven if again or c.key not in done]
+    # a result (not cut off by a budget) isn't paid for again
+    done = every_by_key(settings.real_dir, "run-*.json", _run, keep=_finished)
+    want = {c.key: len(done.get(c.key, [])) + 1 if again else rounds for c in proven}
+    missing = sum(max(0, want[c.key] - len(done.get(c.key, []))) for c in proven)
     typer.echo(
         f"{len(proven)} of {len(cases)} cases proven valid, "
-        f"{len(proven) - len(ready)} run before, {len(ready)} to run"
+        f"{missing} results to run ({rounds} per case)"
     )
-    rules = {r: _rules(r) for r in sorted({c.repo for c in ready})}
+    rules = {r: _rules(r) for r in sorted({c.repo for c in proven})}
     clones = {r: _clone(r) for r in rules}
     reader = claude_code()
     editor = reader.editing(budget_usd=1.0)
@@ -205,14 +219,14 @@ def eval_real(
         with lock:
             if spent[0] >= budget:
                 return RealRun(error="budget spent", cut=True)
-        found = rules[case.repo]
         source = github(case.repo)
+        clone = clones[case.repo]
+        found = _at_base(case, clone)
         if found is None or source is None:
             return RealRun(error="no [loop] or no GitHub token")
         issue, body = source.issue(case.number), source.first_body(case.number)
         if issue is None or body is None:
             return RealRun(error="issue or its first body gone")
-        clone = clones[case.repo]
         slug = f"{repo_slug(case.repo)}-{case.number}"
         tree = settings.work_dir / f"real-refine-{slug}"
         worktree_mod.add_worktree(clone, tree, case.base)
@@ -257,16 +271,30 @@ def eval_real(
             refined=refined, judged=judged, tests=tests, cut=real.agent_cut(result)
         )
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        runs = dict(zip([c.key for c in ready], pool.map(run, ready), strict=True))
-    out = write_stamped(settings.real_dir, "run", _runs, runs)
-    every = done | {k: r for k, r in runs.items() if _finished(r)}
+    cut = 0
+    # one round per pass, each its own file; two more passes for cases an
+    # agent error cut off, then they wait for the next `eval real`
+    for _ in range(max(want.values(), default=0) + 2):
+        if spent[0] >= budget:
+            break
+        ready = [c for c in proven if len(done.get(c.key, [])) < want[c.key]]
+        if not ready:
+            break
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            got = dict(zip([c.key for c in ready], pool.map(run, ready), strict=True))
+        out = write_stamped(settings.real_dir, "run", _runs, got)
+        typer.echo(f"  {len(got)} run  -> {out}")
+        for key, r in got.items():
+            if _finished(r):
+                done.setdefault(key, []).append(r)
+        cut = sum(not _finished(r) for r in got.values())
+        if cut == len(got):  # nothing finished: an agent limit, not a round
+            break
     rejudged = newest_by_key(settings.real_dir, "rejudge-*.json", _rejudged)
-    _report([c for c in proven if c.key in every], every, rejudged)
-    cut = sum(not _finished(r) for r in runs.values())
+    _report([c for c in proven if c.key in done], done, rejudged)
     if cut:
         typer.echo(f"  {cut} cut off (budget, agent error): run again to score them")
-    typer.echo(f"  this run ${spent[0]:.2f}  -> {out}")
+    typer.echo(f"  this run ${spent[0]:.2f}")
 
 
 _rejudged = TypeAdapter(real.Rejudged)
@@ -301,10 +329,12 @@ def eval_real_rejudge(only: str | None = None, workers: int = 3) -> None:
     clones = {r: _clone(r) for r in rules if rules[r] is not None}
 
     def one(case: real.RealCase) -> real.Rejudged | None:
-        found, judged = rules[case.repo], runs[case.key].judged
-        if found is None or judged is None:
+        judged = runs[case.key].judged
+        if rules[case.repo] is None or judged is None:
             return None
         clone = clones[case.repo]
+        found = _at_base(case, clone)
+        assert found is not None
         sandbox = run_mod.sandbox_for(found, case.repo)
         slug = f"{repo_slug(case.repo)}-{case.number}"
         worktree = settings.work_dir / f"real-rejudge-{slug}"
@@ -386,42 +416,52 @@ def _finished(r: RealRun) -> bool:
 
 def _report(
     cases: list[real.RealCase],
-    runs: dict[str, RealRun],
+    runs: dict[str, list[RealRun]],
     rejudged: dict[str, real.Rejudged],
 ) -> None:
-    """Per case and per group; the judge test by test next to the whole
-    files when there is one (the run's, else `real-rejudge`'s)."""
+    """Per case (one mark per result: R resolved, n red only on a name the
+    merged fix added, x judged red, . not green, - not run) and per group,
+    every result pooled; the judge test by test where there is one (the
+    run's, else `real-rejudge`'s for a run from before reports), whole
+    files otherwise."""
     scores: list[tuple[real.RealCase, loop_eval.BugResult]] = []
     hits: list[refine_eval.BugScore] = []
-    per_test: list[real.PerTest | None] = []
+    by_case: dict[str, list[bool]] = {}
+    names = 0
     for c in cases:
-        r = runs[c.key]
-        if r.refined is not None:
-            hits.append(refine_eval.score_bug(c, r.refined.spec))
-        if r.judged is None:
-            typer.echo(f"  {c.key:<42} {c.route:<7} {c.size}  not run: {r.error}")
-            continue
-        sc = loop_eval.score_bug(c, r.judged)
-        scores.append((c, sc))
-        again = rejudged.get(c.key)
-        tests = r.tests or (again.tests if again else None)
-        per_test.append(tests)
-        valid = {None: "-", True: "valid", False: "INVALID"}[sc.valid]
-        verdict = "resolved" if sc.resolved else sc.status
-        if sc.status == "green" and not sc.resolved:
-            verdict = "judge red"
-        by_test = f"  tests {tests.fixed}/{tests.flips}" if tests else ""
+        marks: list[str] = []
+        for r in runs[c.key]:
+            if r.refined is not None:
+                hits.append(refine_eval.score_bug(c, r.refined.spec))
+            if r.judged is None:
+                marks.append("-")
+                continue
+            sc = loop_eval.score_bug(c, r.judged)
+            scores.append((c, sc))
+            # a rejudge stands for the one green run from before reports
+            again = rejudged.get(c.key) if sc.status == "green" else None
+            tests = r.tests or (again.tests if again else None)
+            ok = tests.resolved if tests else sc.resolved
+            by_case.setdefault(c.key, []).append(ok)
+            named = bool(tests and tests.only_names)
+            names += named
+            green = sc.status == "green"
+            marks.append("R" if ok else "n" if named else "x" if green else ".")
+        cost = sum(s.cost_usd for k, s in scores if k.key == c.key)
         typer.echo(
-            f"  {c.key:<42} {c.route:<7} {c.size}  test {valid:<7} {verdict:<10} "
-            f"{sc.attempts} tries  ${sc.cost_usd:.3f}{by_test}"
+            f"  {c.key:<42} {c.route:<7} {c.size}  {' '.join(marks):<10} "
+            f"${cost / max(1, len(marks)):.3f}/run"
         )
-    if any(per_test):
-        n = len(scores)
-        resolved = sum(t.resolved for t in per_test if t)
-        names = sum(t.only_names for t in per_test if t)
+    n = sum(map(len, by_case.values()))
+    if n:
+        resolved = sum(sum(v) for v in by_case.values())
+        every = sum(all(v) for v in by_case.values())
+        some = sum(any(v) for v in by_case.values())
+        k = max(map(len, by_case.values()))
         typer.echo(
-            f"  test by test: resolved {stats.rate(resolved, n)}, {names} more red "
-            f"only on a name the merged fix added ({sum(map(bool, per_test))} judged)"
+            f"  resolved {stats.rate(resolved, n)} of every result ({names} more "
+            f"red only on a name the merged fix added); of {len(by_case)} cases, "
+            f"in every result {every}, in any {some} (up to {k} each)"
         )
     groups = [
         ("all", [s for _, s in scores]),

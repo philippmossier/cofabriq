@@ -3,6 +3,7 @@
 # (one repair round), proven by `repo check`, read. One edit: the `.pyi`
 # stubs are no longer protected; a fix that adds or changes a function
 # updates its stub too, and `stubtest` (the types check) holds them in step.
+# Later: the suite's per-test `report` (unittest's -v lines).
 
 [loop]
 image = "python:3.11-slim"

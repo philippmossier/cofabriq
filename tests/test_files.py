@@ -4,7 +4,13 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from cofabriq.files import STAMP, newest_by_key, write_atomic, write_stamped
+from cofabriq.files import (
+    STAMP,
+    every_by_key,
+    newest_by_key,
+    write_atomic,
+    write_stamped,
+)
 
 _ints = TypeAdapter(int)
 
@@ -34,6 +40,14 @@ def test_a_refused_value_never_shadows_an_older_one(tmp_path: Path) -> None:
     (tmp_path / "eval-20261018T100000.json").write_text('{"a": 1}')
     (tmp_path / "eval-20261018T110000.json").write_text('{"a": 0}')
     assert newest_by_key(tmp_path, "eval-*.json", _ints, keep=bool) == {"a": 1}
+
+
+def test_every_value_per_key_oldest_first(tmp_path: Path) -> None:
+    (tmp_path / "eval-20260101T000000.json").write_text(json.dumps({"a": 1}))
+    (tmp_path / "eval-20260102T000000.json").write_text(json.dumps({"a": 0, "b": 3}))
+    (tmp_path / "eval-20260103T000000.json").write_text(json.dumps({"a": 2}))
+    got = every_by_key(tmp_path, "eval-*.json", _ints, keep=bool)
+    assert got == {"a": [1, 2], "b": [3]}  # rounds in order, a refused one out
 
 
 def test_an_atomic_write_leaves_no_temp_file(tmp_path: Path) -> None:
