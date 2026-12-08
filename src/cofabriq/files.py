@@ -76,3 +76,21 @@ def newest_by_key[T](
                 if source is not None:
                     source[key] = path
     return newest
+
+
+def every_by_key[T](
+    folder: Path,
+    glob: str,
+    adapter: TypeAdapter[T],
+    keep: Callable[[T], bool] = lambda _: True,
+) -> dict[str, list[T]]:
+    """Key -> every value `keep` accepts over the `{key: value}` files,
+    oldest first: the rounds of an eval that runs each case k times."""
+    every: dict[str, list[T]] = {}
+    for path in sorted(folder.glob(glob)):
+        stored: dict[str, object] = json.loads(path.read_text("utf-8"))
+        for key, raw in stored.items():
+            value = adapter.validate_python(raw)
+            if keep(value):
+                every.setdefault(key, []).append(value)
+    return every

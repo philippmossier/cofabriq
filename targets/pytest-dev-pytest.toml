@@ -1,12 +1,14 @@
 # pytest-dev/pytest, a repo of the real-issue set (0.10, `cofabriq eval
 # real-set`). `[loop]` as `repo add` proposed it at f0b067d, proven by `repo
 # check` on the first try, read, unedited. Its full suite is the slowest
-# check of the set (minutes per run).
+# check of the set (minutes per run). Added by hand since: the suite's
+# per-test `report`, and ruff and mypy as each base's pre-commit config
+# pins them (`{pin:...}`, `loop/pins.py`).
 
 [loop]
 image = "ghcr.io/astral-sh/uv:0.9.5-python3.13-bookworm"
 setup = "export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYTEST=9.1.0.dev0 PYTHONWARNDEFAULTENCODING=1"
-install = "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYTEST=9.1.0.dev0 uv sync --frozen --group dev && uv tool run --from 'ruff==0.17.6' ruff --version && uv tool run --from 'mypy==2.4.1' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy --version"
+install = "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYTEST=9.1.0.dev0 uv sync --frozen --group dev && uv tool run --from 'ruff=={pin:ruff|0.17.6}' ruff --version && uv tool run --from 'mypy=={pin:mypy|2.4.1}' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy --version"
 repro_dir = "testing"
 repro = ".venv/bin/python -m pytest"
 protected = [
@@ -31,11 +33,11 @@ repro_checks = [
 
 [[loop.checks]]
 name = "lint"
-cmd = "uv tool run --offline --from 'ruff==0.17.6' ruff check ."
+cmd = "uv tool run --offline --from 'ruff=={pin:ruff|0.17.6}' ruff check ."
 
 [[loop.checks]]
 name = "types"
-cmd = "uv tool run --offline --from 'mypy==2.4.1' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy"
+cmd = "uv tool run --offline --from 'mypy=={pin:mypy|2.4.1}' --with 'iniconfig>=1.1.0' --with 'attrs>=19.2.0' --with 'pluggy>=1.5.0' --with packaging --with tomli --with types-setuptools --with types-tabulate --with 'exceptiongroup>=1.0.0rc8' mypy"
 
 [[loop.checks]]
 name = "test"

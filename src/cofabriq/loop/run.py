@@ -24,7 +24,7 @@ implementer can read the repro but not change it.
 import shlex
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal, Self
 
@@ -32,6 +32,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from cofabriq.git import git
 from cofabriq.issues.model import Source, ticket_key
+from cofabriq.loop import pins
 from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
 from cofabriq.loop.refine import FileChange, Route, Spec, head
 from cofabriq.loop.report import (
@@ -168,9 +169,15 @@ class LoopRules(BaseModel):
         return self.repro_checks
 
 
-def load_rules(targets_dir: Path, repo: str) -> LoopRules | None:
+def load_rules(
+    targets_dir: Path, repo: str, pinned: Mapping[str, str] | None = None
+) -> LoopRules | None:
+    """`[loop]` with every `{pin:tool|default}` filled (`loop/pins.py`):
+    from `pinned`, a commit's pins, else the default in the file."""
     table = target_table(targets_dir, repo, "loop")
-    return None if table is None else LoopRules.model_validate(table)
+    if table is None:
+        return None
+    return LoopRules.model_validate(pins.resolve(table, pinned or {}))
 
 
 def sandbox_for(rules: LoopRules, repo: str) -> Podman:

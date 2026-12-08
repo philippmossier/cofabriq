@@ -1,11 +1,13 @@
 # pypa/packaging, a repo of the real-issue set (0.10, `cofabriq eval
 # real-set`). `[loop]` as `repo add` proposed it at 1eb66ee, proven by `repo
 # check` on the first try, read, unedited. It has no lockfile: the install
-# resolves the test group at run time.
+# resolves the test group at run time. Added by hand since: the suite's
+# per-test `report`, and ruff and mypy as each base's pre-commit config pins
+# them (`{pin:...}`, `loop/pins.py`).
 
 [loop]
 image = "python:3.14-slim"
-install = "python -m venv .venv && .venv/bin/pip install --only-binary hypothesis --group test -e . 'ruff==0.17.6' 'mypy==2.4.1' hypothesis 'nox>=2026.10.20' pytest tomli tomli_w 'typing_extensions>=4.16.0' httpx"
+install = "python -m venv .venv && .venv/bin/pip install --only-binary hypothesis --group test -e . 'ruff=={pin:ruff|0.17.6}' 'mypy=={pin:mypy|2.4.1}' hypothesis 'nox>=2026.10.20' pytest tomli tomli_w 'typing_extensions>=4.16.0' httpx"
 repro_dir = "tests"
 repro = ".venv/bin/python -m pytest"
 checks = [
