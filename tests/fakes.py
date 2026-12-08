@@ -4,6 +4,7 @@ flow wired to them."""
 
 import json
 import re
+import shlex
 import zlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from cofabriq.llm import Usage
 from cofabriq.loop.engine import AgentRun
 from cofabriq.loop.graph import Deps
 from cofabriq.loop.refine import Spec, agent_schema
+from cofabriq.loop.report import REPORT_ENV, REPORT_FILE
 from cofabriq.loop.review import Reviewed
 from cofabriq.loop.run import (
     Implemented,
@@ -119,9 +121,14 @@ class HostSandbox:
     def __init__(self) -> None:
         self.calls: list[tuple[str, bool]] = []
 
-    def __call__(self, cmd: str, worktree: Path, *, network: bool) -> Ran:
+    def __call__(
+        self, cmd: str, worktree: Path, *, network: bool, report: Path | None = None
+    ) -> Ran:
         self.calls.append((cmd, network))
-        return run_command(["sh", "-c", cmd], worktree, 30)
+        if report is not None:  # as the sandbox's /report mount
+            path = shlex.quote(str(report / REPORT_FILE))
+            cmd = f"{REPORT_ENV}={path}; export {REPORT_ENV}; {cmd}"
+        return run_command(["sh", "-c", cmd], worktree, 30, full=report is not None)
 
 
 type Edit = Callable[[Path], None]

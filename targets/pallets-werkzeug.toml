@@ -33,6 +33,7 @@ repro_checks = [
 name = "unit"
 suffix = ".py"
 cmd = ".venv/bin/pytest -v --tb=short"
+report = { format = "junit", cmd = ".venv/bin/pytest -v --tb=short --junitxml=$COFABRIQ_REPORT" }
 dir = "tests"
 about = "pytest tests of the werkzeug package (routing, http, datastructures, wrappers, test client, dev server via the dev_server fixture); file names start with test_."
 canary_name = "test_canary.py"

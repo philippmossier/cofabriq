@@ -22,6 +22,7 @@ implementer can read the repro but not change it.
 """
 
 import shlex
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -33,7 +34,16 @@ from cofabriq.git import git
 from cofabriq.issues.model import Source, ticket_key
 from cofabriq.loop.engine import Agent, AgentError, AgentRun, Halted
 from cofabriq.loop.refine import FileChange, Route, Spec, head
-from cofabriq.loop.sandbox import Podman, Ran, Sandbox
+from cofabriq.loop.report import (
+    REPORT_FILE,
+    REPORT_MAX,
+    Report,
+    ReportRule,
+    Unreadable,
+    parse,
+    red_why,
+)
+from cofabriq.loop.sandbox import Podman, Ran, Sandbox, tail
 from cofabriq.loop.worktree import (
     UnsafePath,
     add_worktree,
@@ -95,7 +105,10 @@ class Suite(BaseModel):
     repro of this kind goes; `about`: one line for the test writer.
     `canary_*` (own targets, `repo add`): a test file named `canary_name`
     in `dir` that must fail as `canary_fail` and pass as `canary_pass`,
-    the proof that this suite can go red at all (`loop/onboard.py`)."""
+    the proof that this suite can go red at all (`loop/onboard.py`).
+    `report` (0.10): how a run of it says what each test did, so a new
+    test counts as red only when a test in it failed (`loop/report.py`);
+    without one, the exit code is all there is."""
 
     name: str
     suffix: str
@@ -105,6 +118,7 @@ class Suite(BaseModel):
     canary_name: FileName = ""
     canary_fail: str = ""
     canary_pass: str = ""
+    report: ReportRule | None = None
 
 
 class ScreenshotRule(BaseModel):
@@ -439,6 +453,99 @@ def repro_command(rules: LoopRules, paths: list[str]) -> str:
     )
 
 
+class Reported(BaseModel):
+    """A run of test files: the runs as one, and what their reports say.
+    `report` None: a suite in use has no `report` rule (or no suite claims
+    a path), and the exit code is all there is."""
+
+    ran: Ran
+    report: Report | None = None
+    unreadable: str = ""  # a suite with a rule left no report that parses
+
+
+def run_tests(
+    rules: LoopRules, paths: list[str], worktree: Path, sandbox: Sandbox
+) -> Reported:
+    """The test files at `paths`, without network. When every suite in use
+    has a `report` rule, one run per suite, each with a report folder of
+    its own next to the worktree (outside it: never in the diff), the
+    reports merged; else `repro_command` as one line."""
+    groups: dict[str, tuple[Suite, list[str]]] = {}
+    for p in paths:
+        found = rules.suite(p)
+        if found is None or found.report is None:
+            ran = sandbox(repro_command(rules, paths), worktree, network=False)
+            return Reported(ran=ran)
+        groups.setdefault(found.name, (found, []))[1].append(p)
+    runs = [run_suite(s, files, worktree, sandbox) for s, files in groups.values()]
+    ran = Ran(
+        ok=all(r.ran.ok for r in runs),
+        seconds=round(sum(r.ran.seconds for r in runs), 1),
+        output=tail("\n\n".join(r.ran.output for r in runs if r.ran.output)),
+    )
+    reports = [r.report for r in runs if r.report is not None]
+    merged = Report(
+        tests=[t for r in reports for t in r.tests],
+        broken=[t for r in reports for t in r.broken],
+    )
+    unreadable = "; ".join(r.unreadable for r in runs if r.unreadable)
+    return Reported(ran=ran, report=merged, unreadable=unreadable)
+
+
+def run_suite(
+    suite: Suite, files: list[str], worktree: Path, sandbox: Sandbox
+) -> Reported:
+    """One suite's run of `files` with its `report` rule: a report folder
+    of its own next to the worktree, gone after the run."""
+    rule = suite.report
+    if rule is None:
+        raise ValueError(f"suite {suite.name} has no report rule")
+    cmd = " ".join([rule.cmd or suite.cmd, *map(shlex.quote, files)])
+    with tempfile.TemporaryDirectory(
+        dir=worktree.parent, prefix=f".{worktree.name}-report-"
+    ) as folder:
+        ran = sandbox(cmd, worktree, network=False, report=Path(folder))
+        try:
+            return Reported(ran=ran, report=read_report(rule, Path(folder), ran))
+        except Unreadable as exc:
+            return Reported(ran=ran, unreadable=f"{suite.name}: {exc}")
+
+
+def read_report(rule: ReportRule, folder: Path, ran: Ran) -> Report:
+    """A suite's report: the file the run wrote in `folder` (a link is
+    never followed: the sandbox wrote it), or for unittest its output."""
+    if rule.format == "unittest":
+        return parse(rule.format, ran.full)
+    try:
+        data = read_in(folder, REPORT_FILE)
+    except FileNotFoundError as exc:
+        raise Unreadable("no report written") from exc
+    except UnsafePath as exc:
+        raise Unreadable(str(exc)) from exc
+    if len(data) > REPORT_MAX:
+        raise Unreadable(f"report over {REPORT_MAX} bytes")
+    return parse(rule.format, data.decode(errors="replace"))
+
+
+def not_red_why(tested: Reported, not_red: str) -> str:
+    """Why a run of a new test doesn't count as its red run ("" when it
+    does): it passed (`not_red`), it left no report, or its report says no
+    test failed for the bug (`report.red_why`). The output follows, for
+    the next attempt."""
+    if tested.ran.ok:
+        return not_red
+    if tested.unreadable:
+        why = (
+            f"The test run left no report ({tested.unreadable}): it stopped "
+            "before the tests ran."
+        )
+    elif tested.report is not None:
+        why = red_why(tested.report)
+    else:
+        why = ""
+    return f"{why}\n\n{tested.ran.output}" if why else ""
+
+
 def testing_note(rules: LoopRules) -> str:
     """How the failing test gets written, for refine: a spec that plans a test
     the test writer can't write (a helper only the fix adds, a file outside
@@ -522,8 +629,9 @@ def new_test_checks(
     the `gate` checks green. (the checks, the red run if a test was written)"""
     ran: Ran | None = None
     if tests:
-        ran = sandbox(repro_command(rules, tests), worktree, network=False)
-        red = CheckResult.verdict("red", not ran.ok, not_red, ran.seconds)
+        tested = run_tests(rules, tests, worktree, sandbox)
+        ran, why = tested.ran, not_red_why(tested, not_red)
+        red = CheckResult.verdict("red", not why, why, ran.seconds)
     else:
         written = f"No test file written ({', '.join(rules.tests)})."
         red = CheckResult.verdict("red", False, written)
