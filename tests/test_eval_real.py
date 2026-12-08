@@ -2,21 +2,28 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from cofabriq.eval.real import (
+    PerTest,
     RealCase,
+    added_lines,
     against_merge,
     agent_cut,
     as_filed,
     base_of,
     candidates,
+    flipped,
+    in_file,
     interleave,
+    per_test,
     prove,
+    rejudge,
     route_of,
     size_of,
     split_files,
 )
 from cofabriq.issues.github import Closing, Fixed
 from cofabriq.loop.engine import AgentError, AgentRun
-from cofabriq.loop.run import Check, LoopRules, run_loop
+from cofabriq.loop.report import CaseResult, Report, ReportRule
+from cofabriq.loop.run import Check, LoopRules, Suite, run_loop
 from cofabriq.loop.worktree import add_worktree, remove_worktree
 from tests.builders import issue, spec
 from tests.fakes import EditingAgent, HostSandbox, write
@@ -162,7 +169,8 @@ def test_judged_by_the_fix_s_own_test(tmp_path: Path) -> None:
         agent=agent,
         sandbox=sandbox,
     )
-    judged = against_merge(result, worktree, case(base, merge), RULES, sandbox)
+    judged, tests = against_merge(result, worktree, case(base, merge), RULES, sandbox)
+    assert tests is None  # no report rule, no flips: whole files only
     assert result.status == "green" and not agent_cut(result)
     assert judged.judge is not None and judged.judge.ok  # the fix's test passes
     assert judged.valid is not None and judged.valid.ok  # mine passes on the merge
@@ -190,6 +198,130 @@ def test_a_run_a_usage_limit_ended_is_cut_not_failed(tmp_path: Path) -> None:
     )
     assert result.status != "green" and agent_cut(result)
     remove_worktree(clone, worktree)
+
+
+# per-test reports: the repo's test writes JUnit, one case red while lib.sh
+# says "bug", one green either way
+REPORTED_TEST = """\
+c='<testcase classname="lib" name="stays"/>'
+if grep -q bug "$(dirname "$0")/../lib.sh"; then
+  f='<testcase classname="lib" name="fixed"><failure message="still bug"/></testcase>'
+  s=1
+else
+  f='<testcase classname="lib" name="fixed"/>'
+  s=0
+fi
+[ -n "$COFABRIQ_REPORT" ] && echo "<testsuites>$c$f</testsuites>" > "$COFABRIQ_REPORT"
+exit $s
+"""
+REPORTED = RULES.model_copy(
+    update={
+        "suites": [
+            Suite(
+                name="sh",
+                suffix=".sh",
+                cmd="sh",
+                dir="tests",
+                report=ReportRule(format="junit"),
+            )
+        ]
+    }
+)
+
+
+def test_proof_names_the_tests_the_fix_flips(tmp_path: Path) -> None:
+    clone, base, _ = fixed_upstream(tmp_path)
+    (clone / "tests/test_lib.sh").write_text(REPORTED_TEST)
+    commit_all(clone, "the test reports")
+    merge = git(clone, "rev-parse", "HEAD")
+    worktree = tmp_path / "w"
+    add_worktree(clone, worktree, base)
+    c = case(base, merge)
+    proof = prove(worktree, c, REPORTED, HostSandbox())
+    assert proof.valid and proof.flips == ["lib::fixed"]  # "stays" was green
+    # a stored green run replayed: its test red for the bug, the flip fixed
+    agent = EditingAgent(
+        write("tests/test_mine.sh", REPORTED_TEST),
+        write("lib.sh", "fixed\n"),
+    )
+    work = tmp_path / "run"
+    sandbox = HostSandbox()
+    result = run_loop(
+        repo="o/r",
+        number=7,
+        commit=base,
+        spec=spec("lib.sh", tests=("tests/test_mine.sh",)),
+        clone=clone,
+        worktree=work,
+        repro_file=None,
+        rules=REPORTED,
+        agent=agent,
+        sandbox=sandbox,
+    )
+    assert result.status == "green"
+    again = rejudge(worktree, c, result, REPORTED, sandbox, proof.flips)
+    assert again.applied and again.repro == ""
+    assert again.tests is not None and again.tests.resolved
+    assert (worktree / "lib.sh").read_text() == "bug\n"  # left at the base
+    remove_worktree(clone, worktree)
+    remove_worktree(clone, work)
+
+
+def report(*cases: tuple[str, str, str]) -> Report:
+    return Report(
+        tests=[
+            CaseResult.model_validate({"id": i, "outcome": o, "message": m})
+            for i, o, m in cases
+        ]
+    )
+
+
+def test_flipped_counts_a_test_that_did_not_run_on_the_base() -> None:
+    base = report(("a", "failed", ""), ("b", "passed", ""))
+    fixed = report(("a", "passed", ""), ("b", "passed", ""), ("c", "passed", ""))
+    assert flipped(base, fixed) == ["a", "c"]  # c: its file didn't load
+    assert flipped(None, fixed) is None
+
+
+def test_per_test_tells_not_fixed_broke_and_names_only_the_fix_added() -> None:
+    on_agent = report(
+        ("a", "passed", ""),
+        ("b", "failed", "ImportError: cannot import name '_split' from 'pkg'"),
+        ("c", "failed", "assert 1 == 2"),  # green on the base: broke
+    )
+    fix = "def _split(x):\n    return x\n"
+    t = per_test(on_agent, ["a", "b"], fix, "def split(x): ...")
+    assert (t.flips, t.fixed, t.not_fixed, t.broke) == (2, 1, ["b"], ["c"])
+    assert t.names == ["b"] and not t.resolved and not t.only_names  # c broke
+    named = on_agent.tests[1].message
+    alone = report(("a", "passed", ""), ("b", "failed", named))
+    only = per_test(alone, ["a", "b"], fix, "")
+    assert only.only_names and not only.resolved
+    # the agent added the same name: the failure is its own, not the API's
+    own = per_test(on_agent, ["a", "b"], fix, "def _split(y): ...")
+    assert own.names == []
+
+
+def test_a_file_that_did_not_load_on_a_name_covers_its_tests() -> None:
+    # tests.test_u imports `_helper`, which only the merged fix has: none
+    # of its tests ran, and every one of them is red on that name
+    t = PerTest(
+        flips=3,
+        fixed=1,
+        not_fixed=["tests.test_u::a", "tests.test_u.T::b"],
+        broke=[],
+        broken=["tests.test_u"],
+        names=["tests.test_u"],
+    )
+    assert t.only_names and not t.resolved
+    other = t.model_copy(update={"not_fixed": [*t.not_fixed, "tests.test_v::c"]})
+    assert not other.only_names  # a red test elsewhere is the agent's
+    assert not in_file("tests.test_uv::a", "tests.test_u")
+
+
+def test_added_lines_leaves_headers_out() -> None:
+    patch = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n"
+    assert added_lines(patch) == "new"
 
 
 def test_interleave_samples_every_repo_in_order() -> None:

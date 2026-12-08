@@ -45,7 +45,7 @@ cmd = ".venv/bin/python -m pytest"
 name = "unit"
 suffix = ".py"
 cmd = ".venv/bin/python -m pytest"
-report = { format = "junit", cmd = ".venv/bin/python -m pytest --junitxml=$COFABRIQ_REPORT" }
+report = { format = "junit", cmd = ".venv/bin/python -m pytest --continue-on-collection-errors --junitxml=$COFABRIQ_REPORT" }
 dir = "testing"
 about = "pytest's own tests: plain test functions, and the `pytester` fixture (makepyfile + runpytest) to run pytest against generated test files and check the outcome"
 canary_name = "test_canary.py"

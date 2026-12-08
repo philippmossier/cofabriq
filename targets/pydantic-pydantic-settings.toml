@@ -43,7 +43,7 @@ cmd = "uv run --frozen --offline pytest --durations=10 --deselect tests/test_set
 name = "unit"
 suffix = ".py"
 cmd = "uv run --frozen --offline pytest -p no:cacheprovider"
-report = { format = "junit", cmd = "uv run --frozen --offline pytest -p no:cacheprovider --junitxml=$COFABRIQ_REPORT" }
+report = { format = "junit", cmd = "uv run --frozen --offline pytest -p no:cacheprovider --continue-on-collection-errors --junitxml=$COFABRIQ_REPORT" }
 dir = "tests"
 about = "pytest tests for pydantic_settings: BaseSettings behaviour and settings sources (env, dotenv, secrets dirs, CLI, JSON/TOML/YAML, cloud secret managers mocked with moto/pytest-mock)."
 canary_name = "test_canary.py"
