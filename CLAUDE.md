@@ -23,8 +23,9 @@ tests, the share of cofabriq's own merged work it built) -> 0.11 proof,
 wider (a source per spec line, fixed/broke per eval case, a second reviewer
 model) -> 0.12 after the PR (a red CI run fixed once, risky-change routing)
 -> later: parallel runs, multi-repo, Slack/Linear intake, a repo without a
-map in its CLAUDE.md, self-host packaging. Current: v0.9.1 (0.9 hardened: the sandbox boundary,
-resumable flows, eval numbers with intervals, ADR-014's layers). Draft PRs
+map in its CLAUDE.md, self-host packaging. Current: v0.10.0 (on real work: the checks on the
+base first, test data off limits to the fix, per-test reports, 101 real
+issues judged test by test, the dogfood count). Draft PRs
 (`--apply`): playground only.
 
 ## Commands
