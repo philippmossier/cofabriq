@@ -191,7 +191,7 @@ def eval_real(
     go round-robin over the repos, so a cut-off run samples every one. A
     case with `rounds` results is not run again (`--again`: one more each);
     `--rounds k` runs each case until it has k (one round per pass, each
-    its own file), and the report pools them: every result counts, plus
+    its own file), and the report pools the first k of each case, plus
     the cases resolved in all k and in any. Results in
     data/real/run-*.json."""
     settings = get_settings()
@@ -291,7 +291,10 @@ def eval_real(
         if cut == len(got):  # nothing finished: an agent limit, not a round
             break
     rejudged = newest_by_key(settings.real_dir, "rejudge-*.json", _rejudged)
-    _report([c for c in proven if c.key in done], done, rejudged)
+    # the first k per case: a case with more (an earlier, larger k) would
+    # weigh more in the pooled rate
+    pooled = {key: runs[: want[key]] for key, runs in done.items() if key in want}
+    _report([c for c in proven if c.key in pooled], pooled, rejudged)
     if cut:
         typer.echo(f"  {cut} cut off (budget, agent error): run again to score them")
     typer.echo(f"  this run ${spent[0]:.2f}")
