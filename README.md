@@ -155,19 +155,43 @@ ran twice.
 | bugs fixed, at least once / in both tries | 44 of 101 / 37 of 101 |
 | fixes that touch one file / two or three / more | 33 of 64 / 10 of 28 / 1 of 9 |
 | the plan named the right file first | 191 of 202 tries |
-| cost per try | about $0.47 |
+| cost per try (API list price) | about $0.47 |
 
-When it can fix one, it usually does it every time. Why the other 57
-failed, read case by case: it nearly always changed the right file, but in
-41 the right answer was out of reach from the issue alone. In 24 the
-maintainers decided something the issue doesn't say (often: keep the old
-behaviour working with a deprecation warning instead of changing it), in 9
-their tests expect their exact names or messages, in 8 their tests check
-more than the issue (two PRs fix two issues each). The other 16 are real
-misses: an edge case missed (12), gave up or broke another test (4). A
-person approving the plan would have caught a few, not most: the answer
-usually came later, in the maintainers' PR. Details:
-[docs/evals.md](docs/evals.md).
+When it can fix one, it usually does it every time.
+
+**What the 4 in 10 means.** The judge is strict on purpose: the
+maintainers' tests check their exact fix, not only that the bug is gone.
+Read case by case, the 57 bugs it never fixed split like this:
+
+| why it failed | bugs |
+| --- | --- |
+| out of reach from the issue alone: the maintainers decided something the issue doesn't say (often: keep the old behaviour working with a deprecation warning instead of changing it) | 24 |
+| out of reach: their tests expect their exact names or messages | 9 |
+| out of reach: their tests check more than the issue (two PRs fix two issues each) | 8 |
+| a real miss: an edge case missed | 12 |
+| a real miss: gave up, or broke another test | 4 |
+
+So on the 60 bugs where the issue text was enough, it fixed 44, about 3
+in 4. (Which bugs were "out of reach" is a model's reading of each case,
+spot-checked by hand, not a measurement.) It nearly always changed the
+right file; the misses are about what to change, not where.
+
+**What this eval is good for, and what not.**
+
+- Good for: an honest floor on work nobody picked for cofabriq (strangers'
+  bugs, after the model's cutoff); comparing two versions of cofabriq on
+  the same 101 bugs; seeing where it misses.
+- Not good for: a "how good is it" number on its own (see the 41 above);
+  the value of a person at the gates (nobody approves anything here; from
+  the cases, a person at the plan gate would have caught a few, not most);
+  other languages; large changes (9 of the 101 touch more than three
+  files).
+
+**What would raise it:** fixing our own judge (4 bugs judged by another
+issue's tests, one missing a test helper; re-scoring is free), keeping old
+behaviour working with a deprecation warning the way libraries do (7
+misses), and thinking through neighbouring edge cases before the first
+test (12). Details: [docs/evals.md](docs/evals.md).
 
 **On the demo app: nearly everything, because it is easy.** Small bugs in a
 small app, planted by us: 10 logic bugs, 12 UI bugs, 9 features removed on
