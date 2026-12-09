@@ -50,15 +50,36 @@ The 109 green runs that aren't resolved, by what the hidden tests said:
 | red only on a name the merged fix added | 8 |
 | a test file didn't load | 3 |
 
+Why the 57 issues never fixed failed, read case by case (issue as filed,
+spec, the agent's diff, the merged fix, the failing tests; one reader
+model per case, spot-checked by hand, so a judgement, not a measurement):
+
+| cause | issues | example |
+| --- | --- | --- |
+| the maintainers decided something the issue doesn't say | 24 | pytest#15432: the issue proposes a one-line fix, the agent made it; the PR added an `empty=` keyword and kept the old default with a warning |
+| right idea, an edge missed | 12 | pydantic-settings#1161: the same regex in the same two places, with `\d` (matches non-ASCII digits) where the PR wrote `[0-9]` |
+| right behaviour, another name, signature or message | 9 | pytest#15366: the right condition, its own warning text |
+| the tests check more than the issue | 8 | werkzeug#3323 and #3324 share one PR, so each is judged by the other's tests too (so are pytest#14705 and #14716); pydantic-settings#916: the agent's diff is the PR's, but the PR's tests need a fixture from its `conftest.py`, which the judge doesn't bring |
+| never green, or broke another test | 4 | pluggy#733: validate-then-commit as the PR did, minus one re-check |
+
+The largest group has a pattern: 7 of the 24 are a library's way of
+changing behaviour. The issue asks for a change; the maintainers kept the
+old behaviour working with a deprecation warning (werkzeug#3247: the agent
+removed the attribute, the PR deprecated it; pytest#14808: the agent
+raised, the PR warned). Would a dev at the plan gate have caught it? For 1
+of the 57 clearly yes (refine's own open question asked "is a deprecation
+warning acceptable?", and the gate approved it as written), maybe for 17, no for
+39: the answer came later, in the PR.
+
 What it doesn't say:
 
 - **A floor, still.** The PR's tests check the merged implementation, not
   only the behaviour; a "names" run (pytest#15435 asks for
   `_rm_rf_lock_last`) is not counted, and neither is a different but valid
   reading of the issue. A flip that doesn't pass on the agent's code counts
-  as not fixed even when it didn't run: 2 runs green by whole files miss
-  one flip each (packaging#1449: a parametrized case, `[201]`, its code
-  doesn't generate; pytest#15370).
+  as not fixed even when the report shows no failure for it: 2 runs green
+  by whole files miss one flip each (packaging#1449's `[201]` case,
+  pytest#15370).
 - **10 of 111 not proven.** 6 whose PR tests are green on the base already
   (nothing to flip), 4 that can't be checked there: no lockfile at the
   base, an unpinned ruff in a requirements file, a real mypy error, a
