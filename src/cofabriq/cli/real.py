@@ -10,13 +10,14 @@ from pathlib import Path
 import typer
 from pydantic import BaseModel, TypeAdapter
 
-from cofabriq.cli.common import claude_code, eval_app, github, pick_only
+from cofabriq.cli.common import claude_code, eval_app, github, openai_key, pick_only
 from cofabriq.config import get_settings
 from cofabriq.eval import loop as loop_eval
 from cofabriq.eval import onboard as onboard_eval
-from cofabriq.eval import real, stats
+from cofabriq.eval import real, screen, stats
 from cofabriq.eval import refine as refine_eval
 from cofabriq.files import every_by_key, newest_by_key, write_atomic, write_stamped
+from cofabriq.git import git
 from cofabriq.loop import pins
 from cofabriq.loop import refine as refine_mod
 from cofabriq.loop import run as run_mod
@@ -160,6 +161,76 @@ def eval_real_proof(only: str | None = None, workers: int = 3) -> None:
     typer.echo(f"  {valid}/{len(done)} valid  -> {out}")
     for reason, n in why.most_common():
         typer.echo(f"    {n:>3}  {reason}")
+
+
+REAL_SCREEN = Path("evals/real-screen.json")
+_screened = TypeAdapter(dict[str, screen.Screened])
+
+
+@eval_app.command("real-screen")
+def eval_real_screen(only: str | None = None, force: bool = False) -> None:
+    """The solvable screen on every proven case (`eval/screen.py`): one
+    LLM call reads the issue as first filed, the merged fix and its tests,
+    and says whether the issue is enough to reach a fix the tests accept
+    and which of the proof's flips check what it describes; the quote it
+    gives is checked against the issue. Cached per repo in
+    data/real/screen/ (about $0.001 per case), frozen to
+    evals/real-screen.json (`--force` to rebuild; `--only` prints and
+    freezes nothing). `eval real` reports the solvable cases apart."""
+    settings = get_settings()
+    if REAL_SCREEN.exists() and not force and only is None:
+        typer.echo(f"{REAL_SCREEN} is frozen; --force to rebuild it", err=True)
+        raise typer.Exit(code=1)
+    proofs = newest_by_key(settings.real_dir, "proof-*.json", _proof)
+    cases = pick_only(real.load_cases(REAL_SET), only, lambda c: c.key, "case")
+    proven = [c for c in cases if c.key in proofs and proofs[c.key].valid]
+    screener = screen.OpenAIScreener(openai_key())
+    frozen: dict[str, screen.Screened] = {}
+    costs: list[screen.ScreenRecord] = []  # the ones sent this run
+    for repo in sorted({c.repo for c in proven}):
+        source = github(repo)
+        if source is None:
+            typer.echo("needs a GitHub token (GITHUB_TOKEN)", err=True)
+            raise typer.Exit(code=1)
+        clone = _clone(repo)
+        jobs: list[screen.Job] = []
+        for c in (c for c in proven if c.repo == repo):
+            issue, body = source.issue(c.number), source.first_body(c.number)
+            flips = proofs[c.key].flips
+            if issue is None or body is None or not flips:
+                typer.echo(f"  {c.key:<42} skipped: issue, first body or flips gone")
+                continue
+            fix = git(clone, "diff", c.base, c.merge, "--", *c.files)
+            tests = git(clone, "diff", c.base, c.merge, "--", *c.tests, *c.support)
+            jobs.append(
+                screen.Job(c.key, c.number, issue.title, body, fix, tests, flips)
+            )
+        path = settings.real_dir / "screen" / f"{repo_slug(repo)}.json"
+        done, batch = screen.screen_all(jobs, path, screener, on_done=costs.append)
+        for job in jobs:
+            r = done[job.number]
+            frozen[job.key] = screen.Screened(enough=r.enough, in_scope=r.in_scope)
+            mark = (
+                "solvable"
+                if r.solvable
+                else "not enough"
+                if not r.enough
+                else "no flip in scope"
+            )
+            kept = len(screen.in_scope_flips(job.flips, r.in_scope))
+            typer.echo(
+                f"  {job.key:<42} {mark:<16} in scope {kept}/{len(job.flips)} flips"
+                + ("" if r.quote_found else "  (quote not in the issue)")
+            )
+        typer.echo(f"  {repo}: {batch.sent} screened, {batch.cached} cached")
+    solvable = sum(s.solvable for s in frozen.values())
+    spent = sum(r.cost_usd for r in costs)
+    typer.echo(
+        f"{solvable} of {len(frozen)} proven cases solvable  (this run ${spent:.3f})"
+    )
+    if only is None:
+        write_atomic(REAL_SCREEN, _screened.dump_json(frozen, indent=2) + b"\n")
+        typer.echo(f"  -> {REAL_SCREEN}")
 
 
 class RealRun(BaseModel):
