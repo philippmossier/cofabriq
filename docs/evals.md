@@ -15,44 +15,58 @@ request with code and test files in it.
 | | |
 | --- | --- |
 | candidates: one merged PR, code and tests, a single base (`eval real-set`) | 111 (109 bugs, 2 features; S 70, M 32, L 9) |
-| proven: the base green, the PR's tests red there and green with its code (`eval real-proof`) | 72/111 |
-| run (k=1) | 72/72 (71 bugs, 1 feature) |
-| resolved: the loop green, and the PR's test files green on the agent's code | 31/72 [0.32, 0.55] |
-| by size: one code file / two or three / more | 28/50 [0.42, 0.69] / 3/16 [0.07, 0.43] / 0/6 [0.00, 0.39] |
-| per repo | more-itertools 10/12, pluggy 3/5, pydantic-settings 12/30, pytest 5/13, packaging 1/7, werkzeug 0/5 |
-| green, but the PR's tests red on it | 37/72 |
-| the agent's own test green on the merged fix (it tests what the fix changed) | 0.72 |
-| refine names a file the fix changed, first / in its top 3 | 67/72 / 72/72 |
-| cost per issue, refine and the loop | $0.47 |
+| proven: the base green with the tool versions it pinned, the PR's tests red there and green with its code (`eval real-proof`) | 101/111 (99 bugs, 2 features; S 64, M 28, L 9) |
+| runs (k=2: each issue twice) | 202 |
+| resolved: the loop green, and test by test every test the PR flipped green on the agent's code, no other test red, every test file loaded | 81/202 [0.34, 0.47] |
+| the same judged by whole test files (k=1's judge) | 83/202 [0.35, 0.48] |
+| red only on a name the merged fix added (a private helper, a new keyword), not counted | 8/202 |
+| issues resolved in both runs / in at least one | 37/101 / 44/101 |
+| by size: one code file / two or three / more | 62/128 [0.40, 0.57] / 17/56 [0.20, 0.43] / 2/18 [0.03, 0.33] |
+| per repo | more-itertools 21/24, pluggy 6/12, pytest 23/58, pydantic-settings 23/60, packaging 5/22, werkzeug 3/26 |
+| green, but not resolved | 109/202 |
+| the agent's own test green on the merged fix (it tests what the fix changed) | 135/202 |
+| refine names a file the fix changed, first / in its top 3 | 191/202 / 199/202 |
+| cost per run, refine and the loop | $0.47 |
 
-The first 40 (round-robin over the repos, cut by the agent plan's usage
-limit) gave 17/40; the other 32 came in a day later.
+k=1 on the first 72 proven cases gave 31/72 [0.32, 0.55]; those runs are
+round 1 of k=2 for them, judged again test by test (`eval real-rejudge`).
 
 How a case is run (`eval real`): refine reads the issue as first filed (the
 oldest revision of its body, no comments, open), the plan and test gates are
 approved as written, the loop runs on the commit the PR merged onto. The
 PR's test files at the merge are the judge, hidden from the agent until the
-loop is done. Gates without a person make this a floor for what a dev
-reviewing the plan and the test would get.
+loop is done. A flip is a test that is not green on the base and green with
+the merged fix (from the proof's reports); unittest's `-v` lines or JUnit
+XML say which test did what. Gates without a person make this a floor for
+what a dev reviewing the plan and the test would get.
+
+The 109 green runs that aren't resolved, by what the hidden tests said:
+
+| | runs |
+| --- | --- |
+| no flipped test green: the agent fixed something, not what the PR tests | 47 |
+| some flips green, fewer than half / half or more | 15 / 29 |
+| every flip green, but a test that was green went red | 7 |
+| red only on a name the merged fix added | 8 |
+| a test file didn't load | 3 |
 
 What it doesn't say:
 
-- **"Resolved" is a floor.** The judge is the PR's whole test files, and
-  those test the merged implementation, not only the behaviour. Of four
-  "green, PR's tests red" cases read by hand, two fail only on private names
-  the merged fix introduced (pytest#15435: `_rm_rf_lock_last`,
-  packaging#1503: `label`, `_bounds`); two are real misses
-  (pydantic-settings#1141 still returns the wrong enum member,
-  pluggy#792). Counting only the tests a PR added needs per-test reports
-  (0.10, later).
-- **The proven set leans recent.** 33 of the 39 cases that failed the proof
-  are red on lint, format or types at their base: the targets' `[loop]` was
-  proposed on today's tip and pins today's tools, which older commits
-  don't pass (pytest kept 13 of 33, werkzeug 5 of 16).
-- **k=1.** One run per issue; the interval is about the sample, not about
-  run-to-run variance.
-- **Uneven repos.** pydantic-settings is 30 of the 72; werkzeug (0/5) and
-  packaging (1/7) are small and low.
+- **A floor, still.** The PR's tests check the merged implementation, not
+  only the behaviour; a "names" run (pytest#15435 asks for
+  `_rm_rf_lock_last`) is not counted, and neither is a different but valid
+  reading of the issue. A flip that doesn't pass on the agent's code counts
+  as not fixed even when it didn't run: 2 runs green by whole files miss
+  one flip each (packaging#1449: a parametrized case, `[201]`, its code
+  doesn't generate; pytest#15370).
+- **10 of 111 not proven.** 6 whose PR tests are green on the base already
+  (nothing to flip), 4 that can't be checked there: no lockfile at the
+  base, an unpinned ruff in a requirements file, a real mypy error, a
+  benchmark red on the base. Tool drift was the rest: lint and type checks
+  now run with each base's own pinned ruff and mypy (from its
+  `.pre-commit-config.yaml`), which took the set from 72 to 101.
+- **k=2.** 7 of the 44 issues it resolved at all, it resolved only once.
+- **Uneven repos.** more-itertools 21/24, werkzeug 3/26 and packaging 5/22.
 - Python libraries only, mostly one-file fixes, one model in every role.
 
 ### What cofabriq built of its own repo
@@ -72,8 +86,8 @@ nothing about who wrote it.
 | L4: `[loop] fixtures`, the boundary only | approved | edited, 0.10 step 3 | 99% of 152 |
 | L5: test data shown apart | approved | edited, 0.10 step 3b | 96% of 181 |
 
-Built: 4 of 5 runs, none as is, all four edited; 4 of the 22 commits on
-`main` since the first run carry one. "Edited" means at least half of the
+Built: 4 of 5 runs, none as is, all four edited; 4 of the 28 commits on
+`main` since the first run carry one (as of Dec 9). "Edited" means at least half of the
 patch's lines are in the commit, and the commit changes those files further;
 "as is" needs the commit to change them exactly as the patch does. The
 edits on top were small: the proof writer kept away from fixtures (L4, a
