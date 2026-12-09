@@ -142,8 +142,36 @@ About 2 minutes and $0.35 for this bug.
 
 ## Numbers
 
-On the demo app: 10 planted logic bugs, 12 planted UI bugs, 9 features
-removed on purpose.
+**On real bugs (0.10): about 4 in 10.** cofabriq ran on 101 real bugs from
+six Python libraries (pytest, pydantic-settings, werkzeug, packaging,
+more-itertools, pluggy), filed after the model's training cutoff (it can't
+have seen the fix) and fixed upstream since. Each one got the issue text
+exactly as first filed, nobody approved the plan or the test, and the
+maintainers' own tests for their fix decided whether it worked. Each bug
+ran twice.
+
+| | |
+| --- | --- |
+| bugs fixed, at least once / in both tries | 44 of 101 / 37 of 101 |
+| fixes that touch one file / two or three / more | 33 of 64 / 10 of 28 / 1 of 9 |
+| the plan named the right file first | 191 of 202 tries |
+| cost per try | about $0.47 |
+
+When it can fix one, it usually does it every time. Why the other 57
+failed, read case by case: it nearly always changed the right file, but in
+41 the right answer was out of reach from the issue alone. In 24 the
+maintainers decided something the issue doesn't say (often: keep the old
+behaviour working with a deprecation warning instead of changing it), in 9
+their tests expect their exact names or messages, in 8 their tests check
+more than the issue (two PRs fix two issues each). The other 16 are real
+misses: an edge case missed (12), gave up or broke another test (4). A
+person approving the plan would have caught a few, not most: the answer
+usually came later, in the maintainers' PR. Details:
+[docs/evals.md](docs/evals.md).
+
+**On the demo app: nearly everything, because it is easy.** Small bugs in a
+small app, planted by us: 10 logic bugs, 12 UI bugs, 9 features removed on
+purpose.
 
 | | |
 | --- | --- |
@@ -164,7 +192,7 @@ small changes in a small repo, one model in every role. Of the 12 browser
 tests, 3 also needed a neighbouring planted bug fixed, and the agent fixed
 it on the way. Details and caveats: [docs/evals.md](docs/evals.md).
 
-On your own repo (0.9), measured on repos cofabriq had never seen and on
+**On your own repo (0.9)**, measured on repos cofabriq had never seen and on
 cofabriq's own code:
 
 | | |
@@ -177,30 +205,7 @@ cofabriq's own code:
 Not harder than the demo app: cofabriq's CLAUDE.md maps every command to
 the module behind it, so a ticket that names a command names the file.
 
-On real issues (0.10), the honest number. The planted bugs above are easy:
-small, in a small app, written by us. So cofabriq also ran on 101 real bugs
-from six Python libraries (pytest, pydantic-settings, werkzeug, packaging,
-more-itertools, pluggy), filed after the model's training cutoff (it can't
-have seen the fix) and fixed upstream since. Each one got the issue text
-exactly as first filed, nobody approved the plan or the test, and the
-maintainers' own tests for their fix decided whether it worked. Each bug
-ran twice.
-
-| | |
-| --- | --- |
-| bugs fixed, at least once / in both tries | 44 of 101 / 37 of 101 |
-| fixes that touch one file / two or three / more | 33 of 64 / 10 of 28 / 1 of 9 |
-| the plan named the right file first | 191 of 202 tries |
-| cost per try | about $0.47 |
-
-So about 4 in 10, and about half of the one-file fixes. When it can fix
-one, it usually does it every time. This is a floor: with you approving the
-plan and the test it should do better, and the maintainers' tests sometimes
-expect their exact internal names (8 more tries failed only on such a
-name). Per try: 81 of 202 [0.34, 0.47]. Details and why the rest failed:
-[docs/evals.md](docs/evals.md).
-
-On cofabriq itself (0.10): local tickets run through the loop on its own
+**On cofabriq itself (0.10):** local tickets run through the loop on its own
 code, each change matched line by line against what reached `main`
 (`eval dogfood`):
 
