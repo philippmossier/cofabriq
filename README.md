@@ -177,22 +177,28 @@ cofabriq's own code:
 Not harder than the demo app: cofabriq's CLAUDE.md maps every command to
 the module behind it, so a ticket that names a command names the file.
 
-On real issues (0.10): issues in six Python libraries filed after the agent
-model's training cutoff, each fixed upstream by one merged PR with tests.
-The issue goes in as first filed, the PR's tests are the hidden judge, test
-by test; each issue ran twice:
+On real issues (0.10), the honest number. The planted bugs above are easy:
+small, in a small app, written by us. So cofabriq also ran on 101 real bugs
+from six Python libraries (pytest, pydantic-settings, werkzeug, packaging,
+more-itertools, pluggy), filed after the model's training cutoff (it can't
+have seen the fix) and fixed upstream since. Each one got the issue text
+exactly as first filed, nobody approved the plan or the test, and the
+maintainers' own tests for their fix decided whether it worked. Each bug
+ran twice.
 
 | | |
 | --- | --- |
-| resolved: every test the PR made pass passes on the agent's fix, nothing else breaks | 81/202 runs [0.34, 0.47] |
-| issues resolved in both runs / in at least one | 37/101 / 44/101 |
-| the same for one-file fixes / two or three files / more | 62/128 / 17/56 / 2/18 |
-| the plan names a file the real fix changed, first | 191/202 |
-| cost per run, end to end | about $0.47 |
+| bugs fixed, at least once / in both tries | 44 of 101 / 37 of 101 |
+| fixes that touch one file / two or three / more | 33 of 64 / 10 of 28 / 1 of 9 |
+| the plan named the right file first | 191 of 202 tries |
+| cost per try | about $0.47 |
 
-A floor: no person at the gates, and the PR's tests check the merged
-implementation (8 more runs fail only on a private name the PR added).
-Details: [docs/evals.md](docs/evals.md).
+So about 4 in 10, and about half of the one-file fixes. When it can fix
+one, it usually does it every time. This is a floor: with you approving the
+plan and the test it should do better, and the maintainers' tests sometimes
+expect their exact internal names (8 more tries failed only on such a
+name). Per try: 81 of 202 [0.34, 0.47]. Details and why the rest failed:
+[docs/evals.md](docs/evals.md).
 
 On cofabriq itself (0.10): local tickets run through the loop on its own
 code, each change matched line by line against what reached `main`
