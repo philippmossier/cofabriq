@@ -9,7 +9,7 @@ decisions that matter. A tool devs point at their repo, not a review queue.
 
 You approve the plan and the failing test, an agent fixes the code in a
 sandbox, and a second agent reviews it. You get a draft PR and nothing is
-merged for you. Tried on a demo app with bugs planted on purpose, on 72
+merged for you. Tried on a demo app with bugs planted on purpose, on 101
 real issues from six Python libraries, and on cofabriq's own code.
 
 [Quickstart](#quickstart)
@@ -179,18 +179,20 @@ the module behind it, so a ticket that names a command names the file.
 
 On real issues (0.10): issues in six Python libraries filed after the agent
 model's training cutoff, each fixed upstream by one merged PR with tests.
-The issue goes in as first filed, the PR's tests are the hidden judge:
+The issue goes in as first filed, the PR's tests are the hidden judge, test
+by test; each issue ran twice:
 
 | | |
 | --- | --- |
-| resolved: the PR's tests pass on the agent's fix | 31/72 [0.32, 0.55] |
-| the same for one-file fixes / two or three files | 28/50 / 3/16 |
-| the plan names a file the real fix changed, first | 67/72 |
-| cost per issue, end to end | about $0.47 |
+| resolved: every test the PR made pass passes on the agent's fix, nothing else breaks | 81/202 runs [0.34, 0.47] |
+| issues resolved in both runs / in at least one | 37/101 / 44/101 |
+| the same for one-file fixes / two or three files / more | 62/128 / 17/56 / 2/18 |
+| the plan names a file the real fix changed, first | 191/202 |
+| cost per run, end to end | about $0.47 |
 
-A floor: no person at the gates, and a PR's tests also check its own
-private names (two of four misses read by hand were that). Details:
-[docs/evals.md](docs/evals.md).
+A floor: no person at the gates, and the PR's tests check the merged
+implementation (8 more runs fail only on a private name the PR added).
+Details: [docs/evals.md](docs/evals.md).
 
 On cofabriq itself (0.10): local tickets run through the loop on its own
 code, each change matched line by line against what reached `main`
@@ -201,7 +203,7 @@ code, each change matched line by line against what reached `main`
 | runs, Nov 17 to Dec 5 | 5 |
 | changes that reached `main` | 4, all edited on top, 94-100% of their lines kept |
 | runs that handed nothing back | 1, blocked by the review gate |
-| commits on `main` in that time that carry one | 4/22 |
+| commits on `main` since the first run that carry one (Dec 9) | 4/28 |
 
 ## Quickstart
 
@@ -375,11 +377,11 @@ through the real UI and saves every page to review.
 - [x] **0.9** your own repo, read-only: its config proposed by an agent and
       proven in the sandbox, local tickets or imported issues, the result
       pulled as a branch or a patch; measured on cofabriq's own code
-- [ ] **0.10** on real work: the target's checks run on the unchanged code
+- [x] **0.10** on real work: the target's checks run on the unchanged code
       first (a red or flaky base is not the change's fault), a set of real
-      issues filed after the model's cutoff and judged by their merged fix's
-      tests, and how much of cofabriq's own merged work cofabriq built (all
-      three in; next: per-test reports, three runs per real issue)
+      issues filed after the model's cutoff and judged test by test by
+      their merged fix's tests, and how much of cofabriq's own merged work
+      cofabriq built
 - [ ] **0.11** proof, wider: every line of a spec with its source (an
       unsourced one is an assumption at the plan gate), the cases each eval
       change fixed and broke, a second reviewer model
