@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+from cofabriq.eval.features import hidden_run
 from cofabriq.eval.real import (
     PerTest,
     RealCase,
+    Rejudged,
     added_lines,
     against_merge,
     agent_cut,
@@ -13,6 +15,7 @@ from cofabriq.eval.real import (
     flipped,
     in_file,
     interleave,
+    judged_now,
     per_test,
     prove,
     rejudge,
@@ -85,7 +88,18 @@ def test_split_leaves_docs_and_changelog_out_of_the_code() -> None:
         "docs/usage.md",
         "CHANGES.rst",
     ]
-    assert split_files(files, GLOBS) == (["src/x.py"], ["tests/test_x.sh"])
+    assert split_files(files, RULES) == (["src/x.py"], ["tests/test_x.sh"], [])
+
+
+def test_split_takes_test_data_apart_from_code_and_tests() -> None:
+    # in the test folder (`repro_dir`), or a fixtures glob anywhere
+    rules = RULES.model_copy(update={"fixtures": ["src/**/fixtures/**"]})
+    files = ["src/x.py", "tests/test_x.sh", "tests/conftest.sh", "src/fixtures/a"]
+    assert split_files(files, rules) == (
+        ["src/x.py"],
+        ["tests/test_x.sh"],
+        ["tests/conftest.sh", "src/fixtures/a"],
+    )
 
 
 def test_base_is_the_first_parent_when_it_holds_the_whole_change(
@@ -105,19 +119,64 @@ def test_candidates_keep_one_pull_request_with_code_and_tests(
     clone, base, merge = fixed_upstream(tmp_path)
     files = ["lib.sh", "README.md", "tests/test_lib.sh"]
     at = datetime(2026, 8, 1, tzinfo=UTC)
+    later = datetime(2026, 9, 1, tzinfo=UTC)
+
+    def pr(n: int, files: list[str] | None, merged: datetime = at) -> Closing:
+        return Closing(n, merge, files, merged, issues=1)
+
     fixed = [
-        Fixed(7, at, ["bug"], [Closing(8, merge, files)]),
-        Fixed(9, at, [], [Closing(10, merge, ["README.md"])]),
-        Fixed(11, at, [], [Closing(12, merge, None)]),
-        Fixed(13, at, [], [Closing(14, merge, files), Closing(15, merge, files)]),
+        Fixed(7, at, ["bug"], [pr(8, files)]),
+        Fixed(9, at, [], [pr(10, ["README.md"])]),
+        Fixed(11, at, [], [pr(12, None)]),
+        Fixed(13, at, [], [pr(14, files), pr(15, files)]),
+        Fixed(16, at, [], [Closing(17, merge, files, at, issues=2)]),
+        Fixed(18, later, [], [pr(19, files, later)]),
+        Fixed(20, at, [], [pr(21, files, later)]),
+        # a second pull request after the window: as it stood, one
+        Fixed(22, at, ["bug"], [pr(23, files), pr(24, files, later)]),
     ]
-    cases, skipped = candidates("o/r", fixed, clone, GLOBS)
-    assert cases == [case(base, merge)]
+    cases, skipped = candidates("o/r", fixed, clone, RULES, until=at)
+    kept = case(base, merge)
+    assert cases == [kept, kept.model_copy(update={"number": 22, "pr": 23})]
     assert {s.number: s.reason for s in skipped} == {
         9: "no code",
         11: "more than 100 files",
         13: "closed by 2 pull requests",
+        16: "its pull request closes more issues",
+        18: "after the window",  # filed after it
+        20: "after the window",  # merged after it
     }
+
+
+SUPPORTED_TEST = '. "$(dirname "$0")/conftest.sh" && grep -qx "$WANT" lib.sh\n'
+
+
+def test_the_fix_s_test_data_goes_with_its_tests(tmp_path: Path) -> None:
+    """pydantic-settings#916: the fix's test reads a fixture its
+    `conftest.py` added; judged without it, a right fix is red."""
+    clone = init_repo(tmp_path / "clone", {"lib.sh": "bug\n"})
+    base = git(clone, "rev-parse", "HEAD")
+    (clone / "lib.sh").write_text("fixed\n")
+    (clone / "tests").mkdir()
+    (clone / "tests/test_lib.sh").write_text(SUPPORTED_TEST)
+    (clone / "tests/conftest.sh").write_text("WANT=fixed\n")
+    commit_all(clone, "fix #7 (#8)")
+    merge = git(clone, "rev-parse", "HEAD")
+    files = ["lib.sh", "tests/test_lib.sh", "tests/conftest.sh"]
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    fixed = [Fixed(7, at, [], [Closing(8, merge, files, at, issues=1)])]
+    [c], _ = candidates("o/r", fixed, clone, RULES)
+    assert (c.files, c.support) == (["lib.sh"], ["tests/conftest.sh"])
+    worktree = tmp_path / "w"
+    add_worktree(clone, worktree, base)
+    (worktree / "lib.sh").write_text("fixed\n")  # the agent's right fix
+    sandbox = HostSandbox()
+    alone = hidden_run(worktree, merge, c.tests, RULES, sandbox)
+    placed = hidden_run(worktree, merge, c.tests, RULES, sandbox, c.support)
+    assert not alone.ran.ok and placed.ran.ok
+    # put back: the base had neither
+    assert not any((worktree / "tests").iterdir())
+    remove_worktree(clone, worktree)
 
 
 def test_the_issue_goes_in_as_first_filed() -> None:
@@ -317,6 +376,22 @@ def test_a_file_that_did_not_load_on_a_name_covers_its_tests() -> None:
     other = t.model_copy(update={"not_fixed": [*t.not_fixed, "tests.test_v::c"]})
     assert not other.only_names  # a red test elsewhere is the agent's
     assert not in_file("tests.test_uv::a", "tests.test_u")
+
+
+def test_a_rejudge_of_the_run_wins_over_its_own_verdict() -> None:
+    def verdict(fixed: int) -> PerTest:
+        return PerTest(
+            flips=2, fixed=fixed, not_fixed=[], broke=[], broken=[], names=[]
+        )
+
+    old, now = verdict(0), verdict(2)
+    this_run = Rejudged(key="o/r#7", applied=True, tests=now)
+    assert judged_now(old, this_run, None) == now  # the judge was fixed since
+    # a rejudge with no verdict (not applied, not green): the run's own
+    assert judged_now(old, Rejudged(key="o/r#7", applied=False), None) == old
+    by_case = Rejudged(key="o/r#7", applied=True, tests=now)
+    assert judged_now(None, None, by_case) == now  # a run from before reports
+    assert judged_now(old, None, by_case) == old
 
 
 def test_added_lines_leaves_headers_out() -> None:

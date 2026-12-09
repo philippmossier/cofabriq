@@ -83,6 +83,7 @@ def every_by_key[T](
     glob: str,
     adapter: TypeAdapter[T],
     keep: Callable[[T], bool] = lambda _: True,
+    sources: dict[str, list[Path]] | None = None,  # filled: each value's file
 ) -> dict[str, list[T]]:
     """Key -> every value `keep` accepts over the `{key: value}` files,
     oldest first: the rounds of an eval that runs each case k times."""
@@ -93,4 +94,6 @@ def every_by_key[T](
             value = adapter.validate_python(raw)
             if keep(value):
                 every.setdefault(key, []).append(value)
+                if sources is not None:
+                    sources.setdefault(key, []).append(path)
     return every
