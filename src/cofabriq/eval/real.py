@@ -330,6 +330,13 @@ class PerTest(BaseModel):
     def resolved(self) -> bool:
         return self.fixed == self.flips and not self.broke and not self.broken
 
+    def resolved_on(self, scope: list[str]) -> bool:
+        """Resolved on the flips in `scope` only (the screen's in-scope
+        ones, `screen.in_scope_flips`): each green, nothing else red, every
+        file loaded. A flip out of scope counts neither way."""
+        missed = set(self.not_fixed).intersection(scope)
+        return not missed and not self.broke and not self.broken
+
     @property
     def only_names(self) -> bool:
         """Not resolved, and every failure is on a name only the merged fix

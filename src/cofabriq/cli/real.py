@@ -167,6 +167,21 @@ REAL_SCREEN = Path("evals/real-screen.json")
 _screened = TypeAdapter(dict[str, screen.Screened])
 
 
+def _scope(proofs: dict[str, real.Proof]) -> dict[str, list[str]]:
+    """Per case the frozen screen let in, its proof's in-scope flips;
+    nothing without `evals/real-screen.json`."""
+    if not REAL_SCREEN.exists():
+        return {}
+    frozen = _screened.validate_json(REAL_SCREEN.read_bytes())
+    scope: dict[str, list[str]] = {}
+    for key, s in frozen.items():
+        flips = proofs[key].flips if key in proofs else None
+        kept = screen.in_scope_flips(flips or [], s.in_scope) if s.solvable else []
+        if kept:
+            scope[key] = kept
+    return scope
+
+
 @eval_app.command("real-screen")
 def eval_real_screen(only: str | None = None, force: bool = False) -> None:
     """The solvable screen on every proven case (`eval/screen.py`): one
@@ -380,7 +395,7 @@ def eval_real(
         for key, runs in done.items()
         if key in want
     }
-    _report([c for c in proven if c.key in pooled], pooled, rejudged)
+    _report([c for c in proven if c.key in pooled], pooled, rejudged, _scope(proofs))
     if cut:
         typer.echo(f"  {cut} cut off (budget, agent error): run again to score them")
     typer.echo(f"  this run ${spent[0]:.2f}")
@@ -518,20 +533,49 @@ def _finished(r: RealRun) -> bool:
     return not (r.cut or before_cut)
 
 
+def _mark(*, ok: bool, in_scope: bool, named: bool, green: bool) -> str:
+    """One result's mark in `_report`'s per-case line."""
+    if ok:
+        return "R"
+    if in_scope:
+        return "r"
+    if named:
+        return "n"
+    return "x" if green else "."
+
+
+def _pooled(by_case: dict[str, list[bool]]) -> str:
+    """Every result pooled, and per case resolved in every result and in any."""
+    n = sum(map(len, by_case.values()))
+    resolved = sum(sum(v) for v in by_case.values())
+    every = sum(all(v) for v in by_case.values())
+    some = sum(any(v) for v in by_case.values())
+    k = max(map(len, by_case.values()))
+    return (
+        f"resolved {stats.rate(resolved, n)} of every result; of {len(by_case)} "
+        f"cases, in every result {every}, in any {some} (up to {k} each)"
+    )
+
+
 def _report(
     cases: list[real.RealCase],
     runs: dict[str, list[tuple[RealRun, Path]]],
     rejudged: dict[str, real.Rejudged],
+    scope: dict[str, list[str]],
 ) -> None:
-    """Per case (one mark per result: R resolved, n red only on a name the
-    merged fix added, x judged red, . not green, - not run) and per group,
-    every result pooled; the judge test by test where there is one (a
+    """Per case (one mark per result: R resolved, r resolved on the issue's
+    own tests only, n red only on a name the merged fix added, x judged
+    red, . not green, - not run; `s`: screened in) and per group, every
+    result pooled; the judge test by test where there is one (a
     `real-rejudge` of that run, made with the judge as it is now, else the
     run's own, else a rejudge by case for a run from before reports),
-    whole files otherwise."""
+    whole files otherwise. `scope`: the in-scope flips of each case the
+    screen let in (`evals/real-screen.json`); those cases are also judged
+    on them alone, the solvable number, printed first."""
     scores: list[tuple[real.RealCase, loop_eval.BugResult]] = []
     hits: list[refine_eval.BugScore] = []
     by_case: dict[str, list[bool]] = {}
+    solvable: dict[str, list[bool]] = {}
     names = 0
     for c in cases:
         marks: list[str] = []
@@ -550,25 +594,27 @@ def _report(
             )
             ok = tests.resolved if tests else sc.resolved
             by_case.setdefault(c.key, []).append(ok)
+            # without a per-test verdict, whole files: stricter, never looser
+            in_scope = c.key in scope and (
+                tests.resolved_on(scope[c.key]) if tests else ok
+            )
+            if c.key in scope:
+                solvable.setdefault(c.key, []).append(in_scope)
             named = bool(tests and tests.only_names)
             names += named
             green = sc.status == "green"
-            marks.append("R" if ok else "n" if named else "x" if green else ".")
+            marks.append(_mark(ok=ok, in_scope=in_scope, named=named, green=green))
         cost = sum(s.cost_usd for k, s in scores if k.key == c.key)
         typer.echo(
-            f"  {c.key:<42} {c.route:<7} {c.size}  {' '.join(marks):<10} "
-            f"${cost / max(1, len(marks)):.3f}/run"
+            f"  {c.key:<42} {'s' if c.key in scope else ' '} {c.route:<7} {c.size}  "
+            f"{' '.join(marks):<10} ${cost / max(1, len(marks)):.3f}/run"
         )
-    n = sum(map(len, by_case.values()))
-    if n:
-        resolved = sum(sum(v) for v in by_case.values())
-        every = sum(all(v) for v in by_case.values())
-        some = sum(any(v) for v in by_case.values())
-        k = max(map(len, by_case.values()))
+    if solvable:
+        typer.echo(f"  solvable {_pooled(solvable)}")
+    if by_case:
         typer.echo(
-            f"  resolved {stats.rate(resolved, n)} of every result ({names} more "
-            f"red only on a name the merged fix added); of {len(by_case)} cases, "
-            f"in every result {every}, in any {some} (up to {k} each)"
+            f"  all      {_pooled(by_case)}; {names} more red only on a name "
+            "the merged fix added"
         )
     groups = [
         ("all", [s for _, s in scores]),

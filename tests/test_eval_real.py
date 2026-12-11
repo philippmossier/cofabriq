@@ -378,6 +378,27 @@ def test_a_file_that_did_not_load_on_a_name_covers_its_tests() -> None:
     assert not in_file("tests.test_uv::a", "tests.test_u")
 
 
+def test_resolved_on_the_issues_own_tests_only() -> None:
+    # the fix also renamed a keyword the issue never asked for: its test
+    # stays red on the agent's code, the issue's own test is green
+    t = PerTest(
+        flips=2,
+        fixed=1,
+        not_fixed=["tests.test_x::renamed_kw"],
+        broke=[],
+        broken=[],
+        names=[],
+    )
+    assert not t.resolved
+    assert t.resolved_on(["tests.test_x::the_bug"])
+    assert not t.resolved_on(["tests.test_x::the_bug", "tests.test_x::renamed_kw"])
+    # a test that was green before and is red now counts in any scope
+    broke = t.model_copy(update={"broke": ["tests.test_y::old"]})
+    assert not broke.resolved_on(["tests.test_x::the_bug"])
+    unloaded = t.model_copy(update={"broken": ["tests.test_z"]})
+    assert not unloaded.resolved_on(["tests.test_x::the_bug"])
+
+
 def test_a_rejudge_of_the_run_wins_over_its_own_verdict() -> None:
     def verdict(fixed: int) -> PerTest:
         return PerTest(
