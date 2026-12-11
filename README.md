@@ -153,7 +153,7 @@ whether it worked. Each bug ran twice.
 | | the issue says enough | all |
 | --- | --- | --- |
 | bugs | 72 | 97 |
-| tries fixed | 81 of 144 (56%) | 83 of 194 (43%) |
+| tries fixed (each bug ran twice) | 81 of 144 (56%) | 83 of 194 (43%) |
 | bugs fixed, at least once / in both tries | 44 / 37 | 45 / 38 |
 | fixes that touch one file / two or three / more, fixed at least once | 30 of 48 / 12 of 17 / 2 of 7 | 33 of 63 / 11 of 26 / 1 of 8 |
 | the plan named the right file first | | 183 of 194 tries |
