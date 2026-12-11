@@ -108,6 +108,7 @@ issues judged test by test, the dogfood count). Draft PRs
 - `src/cofabriq/serve.py`: the read-only HTTP API (its own response models, not the stored ones); `/api/traces/{run}` (a run's step tree, poll it while running), `/api/traces/{run}/payloads/{span}` (untrusted text: the UI shows it as text), `/api/step-docs`, `/api/issues/{owner}/{name}/{n}` (one stored issue with its text, untrusted too); `/api/patches/{file}` (a run's patch, only the one its record names, as an attachment); a flow's `phase` (the stepper: spec, plan, test, test_gate, build, review, done) is computed here from its whole checkpoint (`_phase`), not in the UI; FastAPI's own request tracing is off
 - `ui/`: the viewer (Vite, React, TanStack Router + Query, Tailwind, shadcn), pnpm, its own lockfile; one artifact with the API (ADR-009)
 - `docs/adr/`: architecture decision records, written when the decision is made
+- `docs/glossary.md`: every project word (flip, proof, screen, floor, ...) in one line; a new word in a PR or doc gets its line here in the same change
 - `skills/ticket/`: the `/ticket` Claude Code skill for the dev's own session (fuzzy note -> a ticket the readiness check accepts; `docs/intake.md`)
 
 ## Conventions

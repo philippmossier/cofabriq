@@ -360,6 +360,8 @@ out and the notes say so), git, and a non-root user.
 - How each part works: [docs/how-it-works.md](docs/how-it-works.md); a map
   of the repository, the parts and the user journeys:
   [docs/architecture.md](docs/architecture.md).
+- Every word the docs and PRs use (flip, proof, screen, floor, ...), one
+  line each: [docs/glossary.md](docs/glossary.md).
 
 ## Headless: the CLI
 
