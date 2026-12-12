@@ -32,6 +32,10 @@ still fails it). Frozen in `evals/real-screen.json`.
 | refine names a file the fix changed, first / in its top 3 | | 183/194 / 191/194 |
 | cost per run, refine and the loop | | $0.47 |
 
+The README counts bugs, each judged on all its flips, so the two groups add
+up: 41 of the 72 solvable cases resolved in at least one run, 4 of the 25
+others, 45 of 97 (before the judge fixes: 44 of 101).
+
 Judged on in-scope flips only, 3 cases resolve that don't on all of them
 (pytest#15410, #15201, #15005: the PR's other tests check something the
 issue never asks for). One stays red: pydantic-settings#1021, where a test

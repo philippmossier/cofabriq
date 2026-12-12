@@ -142,24 +142,34 @@ About 2 minutes and $0.35 for this bug.
 
 ## Numbers
 
-**On real bugs (0.11): about 1 in 2 where the issue says enough, 4 in 10
-of all.** cofabriq ran on 97 real bugs from six Python libraries (pytest,
+**On real bugs (0.11): 41 of 72 where the issue says enough, 45 of 97
+in all.** cofabriq ran on 97 real bugs from six Python libraries (pytest,
 pydantic-settings, werkzeug, packaging, more-itertools, pluggy), filed after
 the model's training cutoff (it can't have seen the fix) and fixed upstream
 since. Each one got the issue text exactly as first filed, nobody approved
 the plan or the test, and the maintainers' own tests for their fix decided
-whether it worked. Each bug ran twice.
+whether it worked. Each bug ran twice; it counts as fixed when at least one
+try fixed it.
+
+```text
+97 real bugs. Does the issue alone say enough to fix it?
+
+  yes   72 bugs  →  41 fixed (57%)
+  no    25 bugs  →   4 fixed anyway
+        ───────     ─────────
+        97 bugs     45 fixed (46%)
+```
 
 | | the issue says enough | all |
 | --- | --- | --- |
 | bugs | 72 | 97 |
-| tries fixed (each bug ran twice) | 81 of 144 (56%) | 83 of 194 (43%) |
-| bugs fixed, at least once / in both tries | 44 / 37 | 45 / 38 |
-| fixes that touch one file / two or three / more, fixed at least once | 30 of 48 / 12 of 17 / 2 of 7 | 33 of 63 / 11 of 26 / 1 of 8 |
+| fixed, at least once / in both tries | 41 / 34 | 45 / 38 |
+| fixed, by files the fix touches: one / two or three / more | | 33 of 63 / 11 of 26 / 1 of 8 |
 | the plan named the right file first | | 183 of 194 tries |
 | cost per try (API list price) | | about $0.47 |
 
-When it can fix one, it usually does it every time.
+When it can fix one, it usually does it every time. One try alone fixes
+43% of all 97 (83 of 194 tries).
 
 **What "the issue says enough" means.** The judge is strict on purpose:
 the maintainers' tests check their exact fix, not only that the bug is
@@ -168,11 +178,13 @@ of the change asked for, their own names or messages, a second change in
 the same PR. One model call per bug reads the issue, the merged fix and its
 tests, and says whether the issue alone is enough to reach a fix those
 tests accept (quoting the issue, checked), and which of the tests check
-what the issue describes. Those bugs are judged on those tests only. The
-call reads the fix, so it is used for scoring only, never shown to
-cofabriq. It is lenient (it lets in 10 of the 24 bugs a closer reading
-found out of reach) and wrong on 4 of the 45 bugs cofabriq fixed, so take
-1 in 2 as a floor, not an exact rate.
+what the issue describes. The call reads the fix, so it is used for scoring
+only, never shown to cofabriq. It is lenient (it lets in 10 of the 24 bugs
+a closer reading found out of reach) and wrong on the 4 "no" bugs cofabriq
+fixed anyway, so take 57% as a floor, not an exact rate. Judged only on
+the tests that check what the issue asks, 3 more of the 72 count (44, 61%;
+`eval real` prints this one as "solvable"): there cofabriq did what the
+issue asked and the maintainers did more.
 
 It nearly always changed the right file; the misses are about what to
 change, not where. Read case by case, the real misses were mostly an edge
