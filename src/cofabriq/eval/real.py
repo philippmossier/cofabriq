@@ -52,7 +52,9 @@ _FEATURE = re.compile(r"feature|enhancement", re.I)
 class RealCase(BaseModel):
     """One issue its pull request fixed. `files`: the code files the fix
     changes (refine's truth), `tests`: its test files (the hidden judge,
-    taken from `merge`). `size` by code files: 1 S, 2-3 M, more L."""
+    taken from `merge`), `support`: the test data and helpers they read
+    (the target's `[loop] fixtures`: a `conftest.py`), placed from `merge`
+    with them, never run. `size` by code files: 1 S, 2-3 M, more L."""
 
     repo: str
     number: int
@@ -63,6 +65,7 @@ class RealCase(BaseModel):
     size: Literal["S", "M", "L"]
     files: list[str]
     tests: list[str]
+    support: list[str] = []  # sets from before: none
 
     @property
     def key(self) -> str:
@@ -107,12 +110,27 @@ class Skipped(BaseModel):
     reason: str
 
 
-def split_files(files: list[str], test_globs: list[str]) -> tuple[list[str], list[str]]:
-    """A fix's files as (code, tests): tests by the target's `[loop] tests`
-    globs, code without docs and changelog entries."""
-    tests = [f for f in files if is_test(f, test_globs)]
-    code = [f for f in files if f not in tests and not _NOT_CODE.search(f)]
-    return code, tests
+def split_files(
+    files: list[str], rules: LoopRules
+) -> tuple[list[str], list[str], list[str]]:
+    """A fix's files as (code, tests, support): tests by the target's
+    `[loop] tests` globs; support the other files its tests read, by its
+    `fixtures` globs or in a test folder (`repro_dir`, a suite's `dir`: a
+    `conftest.py` its `protected` keeps from the agent); code the rest
+    without docs and changelog entries. The judge's split only: the
+    agent's write boundaries stay the target's."""
+    folders = {rules.repro_dir, *(s.dir for s in rules.suites)}
+    in_folder = [f"{d.rstrip('/')}/**" for d in folders]
+    tests = [f for f in files if is_test(f, rules.tests)]
+    support = [
+        f for f in files if f not in tests and is_test(f, [*rules.fixtures, *in_folder])
+    ]
+    code = [
+        f
+        for f in files
+        if f not in tests and f not in support and not _NOT_CODE.search(f)
+    ]
+    return code, tests, support
 
 
 def base_of(clone: Path, merge: str, files: list[str]) -> str | None:
@@ -130,10 +148,16 @@ def base_of(clone: Path, merge: str, files: list[str]) -> str | None:
 
 
 def candidates(
-    repo: str, fixed: Iterable[Fixed], clone: Path, test_globs: list[str]
+    repo: str,
+    fixed: Iterable[Fixed],
+    clone: Path,
+    rules: LoopRules,
+    until: datetime | None = None,
 ) -> tuple[list[RealCase], list[Skipped]]:
-    """Issues fixed by one merged pull request with code and tests in it,
-    each with its base found in the clone."""
+    """Issues fixed by one merged pull request that closes only them, with
+    code and tests in it, each with its base found in the clone. `until`:
+    the set as it stood then (a rebuild of a frozen set's window): filed
+    by then, and only the pull requests merged by then count."""
     cases: list[RealCase] = []
     skipped: list[Skipped] = []
 
@@ -141,14 +165,22 @@ def candidates(
         skipped.append(Skipped(repo=repo, number=number, reason=reason))
 
     for f in fixed:
-        if len(f.closing) != 1:
-            skip(f.number, f"closed by {len(f.closing)} pull requests")
+        closing = [c for c in f.closing if until is None or c.merged_at <= until]
+        if until is not None and (f.created_at > until or not closing):
+            skip(f.number, "after the window")
             continue
-        pr = f.closing[0]
+        if len(closing) != 1:
+            skip(f.number, f"closed by {len(closing)} pull requests")
+            continue
+        pr = closing[0]
+        if pr.issues > 1:
+            # its tests check the other issues' behaviour too
+            skip(f.number, "its pull request closes more issues")
+            continue
         if pr.files is None:
             skip(f.number, "more than 100 files")
             continue
-        code, tests = split_files(pr.files, test_globs)
+        code, tests, support = split_files(pr.files, rules)
         if not code or not tests:
             skip(f.number, "no code" if not code else "no test file")
             continue
@@ -156,6 +188,10 @@ def candidates(
         if base is None:
             skip(f.number, "no single base (rebased, or not in the clone)")
             continue
+        # a support file the fix deleted isn't there to place
+        support = [
+            s for s in support if try_git(clone, "cat-file", "-e", f"{pr.merge}:{s}")[0]
+        ]
         cases.append(
             RealCase(
                 repo=repo,
@@ -167,6 +203,7 @@ def candidates(
                 size=size_of(code),
                 files=code,
                 tests=tests,
+                support=support,
             )
         )
     return cases, skipped
@@ -239,12 +276,14 @@ class Proof(BaseModel):
 def prove(worktree: Path, case: RealCase, rules: LoopRules, sandbox: Sandbox) -> Proof:
     """On an installed worktree at the case's base; leaves it there."""
     red_checks, flaky = baseline(rules, worktree, sandbox)
-    on_base = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+    on_base = hidden_run(worktree, case.merge, case.tests, rules, sandbox, case.support)
     red = CheckResult.of("hidden", on_base.ran, keep_output=True)
     green: CheckResult | None = None
     flips: list[str] | None = None
     if apply_reference(worktree, case):
-        fixed = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+        fixed = hidden_run(
+            worktree, case.merge, case.tests, rules, sandbox, case.support
+        )
         green = CheckResult.of("hidden", fixed.ran, keep_output=True)
         flips = flipped(on_base.report, fixed.report)
     reset_hard(worktree, case.base)
@@ -290,6 +329,13 @@ class PerTest(BaseModel):
     @property
     def resolved(self) -> bool:
         return self.fixed == self.flips and not self.broke and not self.broken
+
+    def resolved_on(self, scope: list[str]) -> bool:
+        """Resolved on the flips in `scope` only (the screen's in-scope
+        ones, `screen.in_scope_flips`): each green, nothing else red, every
+        file loaded. A flip out of scope counts neither way."""
+        missed = set(self.not_fixed).intersection(scope)
+        return not missed and not self.broke and not self.broken
 
     @property
     def only_names(self) -> bool:
@@ -394,7 +440,7 @@ def _judge(
     sandbox: Sandbox,
     flips: list[str] | None,
 ) -> tuple[CheckResult, PerTest | None]:
-    hidden = hidden_run(worktree, case.merge, case.tests, rules, sandbox)
+    hidden = hidden_run(worktree, case.merge, case.tests, rules, sandbox, case.support)
     judge = CheckResult.of("hidden", hidden.ran, keep_output=True)
     if not flips or hidden.report is None:
         return judge, None
@@ -413,6 +459,18 @@ class Rejudged(BaseModel):
     repro: str | None = None
     judge: CheckResult | None = None
     tests: PerTest | None = None
+
+
+def judged_now(
+    own: PerTest | None, this_run: Rejudged | None, by_case: Rejudged | None
+) -> PerTest | None:
+    """A result's test-by-test verdict as the judge gives it now: a rejudge
+    of this very run first (made after a judge change), else the run's own,
+    else a rejudge keyed by case only (from before rejudges named their
+    run: it stood for the one green run from before reports)."""
+    if this_run is not None and this_run.tests is not None:
+        return this_run.tests
+    return own or (by_case.tests if by_case else None)
 
 
 def rejudge(

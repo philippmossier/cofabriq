@@ -46,8 +46,13 @@ def test_every_value_per_key_oldest_first(tmp_path: Path) -> None:
     (tmp_path / "eval-20260101T000000.json").write_text(json.dumps({"a": 1}))
     (tmp_path / "eval-20260102T000000.json").write_text(json.dumps({"a": 0, "b": 3}))
     (tmp_path / "eval-20260103T000000.json").write_text(json.dumps({"a": 2}))
-    got = every_by_key(tmp_path, "eval-*.json", _ints, keep=bool)
+    sources: dict[str, list[Path]] = {}
+    got = every_by_key(tmp_path, "eval-*.json", _ints, keep=bool, sources=sources)
     assert got == {"a": [1, 2], "b": [3]}  # rounds in order, a refused one out
+    assert {k: [p.stem for p in v] for k, v in sources.items()} == {
+        "a": ["eval-20260101T000000", "eval-20260103T000000"],
+        "b": ["eval-20260102T000000"],
+    }
 
 
 def test_an_atomic_write_leaves_no_temp_file(tmp_path: Path) -> None:

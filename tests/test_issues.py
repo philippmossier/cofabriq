@@ -367,7 +367,9 @@ def _fixed_node(number: int, created: str, reason: str, merged: bool) -> Any:
     pr = {
         "number": number + 1,
         "merged": merged,
+        "mergedAt": "2026-10-01T00:00:00Z" if merged else None,
         "mergeCommit": {"oid": "abc"} if merged else None,
+        "closingIssuesReferences": {"totalCount": 2},
         "files": {"totalCount": 2, "nodes": [{"path": "a.py"}, {"path": "t.py"}]},
     }
     return {
@@ -398,6 +400,8 @@ def test_fixed_keeps_completed_merged_ones_and_stops_at_the_cutoff() -> None:
     assert [f.number for f in found] == [3]  # no second page asked for
     assert found[0].kinds == ["needs fix", "bug"]
     assert found[0].closing[0].files == ["a.py", "t.py"]
+    assert found[0].closing[0].issues == 2
+    assert found[0].closing[0].merged_at == datetime(2026, 10, 1, tzinfo=UTC)
     assert len(sent) == 1
 
 

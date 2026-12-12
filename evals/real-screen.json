@@ -1,0 +1,736 @@
+{
+  "more-itertools/more-itertools#1374": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.SequenceViewTests.test_slicing_deque"
+    ]
+  },
+  "more-itertools/more-itertools#1358": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_recipes.RandomProductTests.test_negative_repeat"
+    ]
+  },
+  "more-itertools/more-itertools#1344": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.NumericRangeTests.test_eq_above_maxsize",
+      "tests.test_more.NumericRangeTests.test_hash_above_maxsize"
+    ]
+  },
+  "more-itertools/more-itertools#1308": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.BucketTests.test_falsey_validator_is_honoured"
+    ]
+  },
+  "more-itertools/more-itertools#1304": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.IchunkedTests.test_negative",
+      "tests.test_more.IchunkedTests.test_zero_nonempty"
+    ]
+  },
+  "more-itertools/more-itertools#1284": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.BucketTests.test_getitem_miss_does_not_add_key",
+      "tests.test_more.BucketTests.test_in_does_not_add_key",
+      "tests.test_more.BucketTests.test_in_does_not_add_key_with_validator",
+      "tests.test_more.BucketTests.test_keys_are_only_those_seen"
+    ]
+  },
+  "more-itertools/more-itertools#1277": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.ZipBroadcastTests.test_single_use_iterable"
+    ]
+  },
+  "more-itertools/more-itertools#1275": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.NumericRangeTests.test_reversed_datetime_limits",
+      "tests.test_more.NumericRangeTests.test_reversed_preserves_float_values"
+    ]
+  },
+  "more-itertools/more-itertools#1257": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.CombinationWithReplacementIndexTests.test_invalid_none_values",
+      "tests.test_more.CombinationWithReplacementIndexTests.test_none_values"
+    ]
+  },
+  "more-itertools/more-itertools#1252": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.SplitAfterTest.test_empty_collection",
+      "tests.test_more.SplitBeforeTest.test_empty_collection",
+      "tests.test_more.SplitWhenTests.test_empty_iterable"
+    ]
+  },
+  "more-itertools/more-itertools#1250": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.ValueChainTests.test_type_error_while_iterating"
+    ]
+  },
+  "more-itertools/more-itertools#1247": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_more.NumericRangeTests.test_contains_items_with_inexact_step",
+      "tests.test_more.NumericRangeTests.test_len_matches_iteration"
+    ]
+  },
+  "pallets/werkzeug#3320": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_wrappers::test_response_304_no_content_length",
+      "tests.test_wrappers::test_204_and_1XX_response_has_no_content_length"
+    ]
+  },
+  "pallets/werkzeug#3318": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_utils::test_redirect",
+      "tests.test_wrappers::test_urlfication"
+    ]
+  },
+  "pallets/werkzeug#3303": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_utils",
+      "tests.test_wrappers",
+      "tests.test_wsgi"
+    ]
+  },
+  "pallets/werkzeug#3294": {
+    "enough": true,
+    "in_scope": [
+      "tests.middleware.test_proxy_fix::test_proxy_fix"
+    ]
+  },
+  "pallets/werkzeug#3291": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_apply_conditions::test_if_match",
+      "tests.test_apply_conditions::test_if_match_fail",
+      "tests.test_apply_conditions::test_if_match_star_exists",
+      "tests.test_apply_conditions::test_if_match_star_fail",
+      "tests.test_apply_conditions::test_if_unmodified_since",
+      "tests.test_apply_conditions::test_if_unmodified_since_fail",
+      "tests.test_apply_conditions::test_if_match_precedence",
+      "tests.test_apply_conditions::test_if_none_match",
+      "tests.test_apply_conditions::test_if_none_match_post",
+      "tests.test_apply_conditions::test_if_none_match_star",
+      "tests.test_apply_conditions::test_if_modified_since",
+      "tests.test_apply_conditions::test_if_modified_since_post",
+      "tests.test_apply_conditions::test_if_none_match_precedence",
+      "tests.test_apply_range::test_advertise",
+      "tests.test_apply_range::test_range",
+      "tests.test_apply_range::test_clamp_stop",
+      "tests.test_apply_range::test_clamp_suffix",
+      "tests.test_apply_range::test_start_too_large",
+      "tests.test_apply_range::test_only_first",
+      "tests.test_apply_range::test_precondition_applied",
+      "tests.test_apply_range::test_post",
+      "tests.test_apply_range::test_other_unit",
+      "tests.test_apply_range::test_no_length",
+      "tests.test_apply_range::test_if_range_etag",
+      "tests.test_apply_range::test_if_range_date",
+      "tests.test_send_file::test_file",
+      "tests.test_send_file::test_object",
+      "tests.test_send_file::test_etag"
+    ]
+  },
+  "pallets/werkzeug#3289": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_datastructures::test_etag_strong_comparison",
+      "tests.test_datastructures::test_etag_weak_comparison",
+      "tests.test_wrappers::test_etag_request"
+    ]
+  },
+  "pallets/werkzeug#3280": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_utils::test_import_string"
+    ]
+  },
+  "pallets/werkzeug#3275": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_utils::test_environ_property"
+    ]
+  },
+  "pallets/werkzeug#3271": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_wrappers::test_user_agent"
+    ]
+  },
+  "pallets/werkzeug#3247": {
+    "enough": false,
+    "in_scope": [
+      "tests.middleware.test_proxy_fix::test_proxy_fix",
+      "tests.test_utils::test_append_slash_redirect",
+      "tests.test_wrappers::test_location_header_autocorrect"
+    ]
+  },
+  "pallets/werkzeug#3242": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_routing::test_converter"
+    ]
+  },
+  "pydantic/pydantic-settings#1161": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_list_numbers_not_written_as_json"
+    ]
+  },
+  "pydantic/pydantic-settings#1150": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_yaml::test_yaml_config_section_missing_yaml_file"
+    ]
+  },
+  "pydantic/pydantic-settings#1141": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_settings::test_env_parse_enums_in_list",
+      "tests.test_source_cli::test_cli_list_of_enums_by_name"
+    ]
+  },
+  "pydantic/pydantic-settings#1137": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_secrets_symlink_file_escaping_secrets_dir_is_ignored",
+      "tests.test_settings::test_secrets_escaping_symlink_mocked_is_ignored",
+      "tests.test_settings::test_secrets_resolve_error_is_skipped"
+    ]
+  },
+  "pydantic/pydantic-settings#1125": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_subcommand_help_string_format",
+      "tests.test_source_cli::test_cli_description_string_format"
+    ]
+  },
+  "pydantic/pydantic-settings#1107": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_env_nested_dict_nested_container_value_type",
+      "tests.test_settings::test_env_nested_dict_nested_container_value_type_in_wrapper"
+    ]
+  },
+  "pydantic/pydantic-settings#1088": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_settings::test_env_nested_dict_union_value_type"
+    ]
+  },
+  "pydantic/pydantic-settings#1066": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_nested_model_default_partial_update_with_stdlib_dataclass_local_forward_ref",
+      "tests.test_settings::test_nested_model_default_partial_update_with_stdlib_dataclass_alias_and_local_forward_ref",
+      "tests.test_settings::test_nested_model_default_partial_update_with_stdlib_dataclass_unresolvable_discriminator"
+    ]
+  },
+  "pydantic/pydantic-settings#1065": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_nested_model_default_partial_update_with_nested_discriminator_forms"
+    ]
+  },
+  "pydantic/pydantic-settings#1064": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_validate_by_alias_false_with_cli_prefix",
+      "tests.test_source_cli::test_cli_nested_model_validate_by_alias_false_with_cli_prefix"
+    ]
+  },
+  "pydantic/pydantic-settings#1063": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_serialize_frozenset_and_deque_roundtrip"
+    ]
+  },
+  "pydantic/pydantic-settings#1062": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_fixed_length_tuple_positional_is_single_value"
+    ]
+  },
+  "pydantic/pydantic-settings#1061": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_nested_secrets::test_second_link_to_subdir_is_loaded",
+      "tests.test_source_nested_secrets::test_hidden_entries_are_not_loaded",
+      "tests.test_source_nested_secrets::test_repeated_links_do_not_walk_unbounded"
+    ]
+  },
+  "pydantic/pydantic-settings#1053": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_pyproject_toml.TestPyprojectTomlConfigSettingsSource::test___init___explicit_expanduser",
+      "tests.test_source_pyproject_toml.TestPyprojectTomlConfigSettingsSource::test___init___explicit_expanduser_missing"
+    ]
+  },
+  "pydantic/pydantic-settings#1047": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_nested_env_under_type_alias_field",
+      "tests.test_settings::test_case_insensitive_nested_type_alias_sub_model"
+    ]
+  },
+  "pydantic/pydantic-settings#1046": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_collection_type_alias"
+    ]
+  },
+  "pydantic/pydantic-settings#1039": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_gcp_secret_manager.TestGoogleSecretManagerSettingsSource::test_env_parse_none_str"
+    ]
+  },
+  "pydantic/pydantic-settings#1037": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_validation_alias_differs_from_alias",
+      "tests.test_source_json::test_json_file_validation_alias_differs_from_alias"
+    ]
+  },
+  "pydantic/pydantic-settings#1035": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_validation_alias_differs_from_alias",
+      "tests.test_source_cli::test_cli_case_insensitive_preserves_non_option_args",
+      "tests.test_source_cli::test_cli_case_insensitive_short_option_with_attached_value",
+      "tests.test_source_cli::test_cli_case_insensitive_options_scoped_to_subcommand"
+    ]
+  },
+  "pydantic/pydantic-settings#1031": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_nested_type_alias_parsing",
+      "tests.test_source_cli::test_cli_collection_type_alias",
+      "tests.test_source_cli::test_cli_generic_collection_type_alias",
+      "tests.test_source_cli::test_cli_nested_collection_type_alias",
+      "tests.test_source_cli::test_cli_mapping_or_sequence_union_type_alias",
+      "tests.test_source_cli::test_cli_recursive_mapping_or_sequence_union_type_alias",
+      "tests.test_source_cli::test_cli_type_alias_ip_addresses",
+      "tests.test_utils::test_resolve_type_alias_nested",
+      "tests.test_utils::test_annotation_contains_types_alias_in_annotated",
+      "tests.test_utils::test_annotation_contains_types_alias_without_origin",
+      "tests.test_utils::test_annotation_contains_types_alias_is_instance",
+      "tests.test_utils::test_annotation_contains_types_recursive_alias",
+      "tests.test_utils::test_annotation_contains_types_recursive_generic_alias",
+      "tests.test_utils::test_get_union_members",
+      "tests.test_utils::test_get_union_members_recursive_alias"
+    ]
+  },
+  "pydantic/pydantic-settings#1021": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_validate_by_alias_false_when_using_name",
+      "tests.test_settings::test_validate_by_alias_false_with_secrets_when_using_name",
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_nested_validate_by_alias_false"
+    ]
+  },
+  "pydantic/pydantic-settings#1020": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_nested",
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_union_alias",
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_discriminated_union",
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_dict_of_models",
+      "tests.test_source_azure_key_vault.TestAzureKeyVaultSettingsSource::test_dash_to_underscore_translation_nested_validate_by_name"
+    ]
+  },
+  "pydantic/pydantic-settings#1005": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_named_union_type_alias_parsing",
+      "tests.test_settings::test_named_union_type_alias_decoding_control",
+      "tests.test_settings::test_named_union_type_alias_json_validation",
+      "tests.test_settings::test_named_union_type_alias_strict_bool",
+      "tests.test_settings::test_named_union_type_alias_dotenv_nested_extras",
+      "tests.test_utils::test_get_field_annotation_and_metadata"
+    ]
+  },
+  "pydantic/pydantic-settings#996": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_nested_model_default_partial_update_with_discriminated_union_same_type"
+    ]
+  },
+  "pydantic/pydantic-settings#993": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_source_cli::test_cli_empty_json_list",
+      "tests.test_source_cli::test_cli_empty_json_list_overrides_other_sources",
+      "tests.test_source_cli::test_cli_empty_json_list_nested"
+    ]
+  },
+  "pydantic/pydantic-settings#974": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_settings::test_warns_if_nested_secrets_config_keys_are_set_but_source_is_missing"
+    ]
+  },
+  "pydantic/pydantic-settings#916": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_secrets_path_utf8_under_non_utf8_locale",
+      "tests.test_source_nested_secrets::test_load_secrets_utf8_under_non_utf8_locale"
+    ]
+  },
+  "pydantic/pydantic-settings#911": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_dotenv_extra_allow_similar_complex_fields",
+      "tests.test_settings::test_dotenv_extra_allow_complex_field_nested_delimiter_boundary",
+      "tests.test_settings::test_dotenv_extra_forbid_similar_complex_fields",
+      "tests.test_settings::test_dotenv_extra_forbid_similar_union_complex_fields"
+    ]
+  },
+  "pydantic/pydantic-settings#909": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_settings::test_debug_env_file_resolution"
+    ]
+  },
+  "pydantic/pydantic-settings#903": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_settings::test_case_insensitive_deeply_nested_optional"
+    ]
+  },
+  "pypa/packaging#1503": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_ranges::test_copy_and_pickle_preserve_state",
+      "tests.test_ranges::test_copy_and_pickle_subclass_state",
+      "tests.test_ranges::test_pickle_has_no_private_references"
+    ]
+  },
+  "pypa/packaging#1500": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_requirements.TestRequirementParsing::test_nonempty_arbitrary_version"
+    ]
+  },
+  "pypa/packaging#1476": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_ranges.TestSnapBounds::test_finite_bounds_move_inward",
+      "tests.test_ranges.TestSnapBounds::test_keeps_unbounded_end",
+      "tests.test_ranges.TestSnapBounds::test_segment_holding_none_of_them_is_kept",
+      "tests.test_ranges.TestSnapBounds::test_no_versions_leaves_the_range_alone",
+      "tests.test_ranges.TestSnapBounds::test_empty_range_snaps_to_itself",
+      "tests.test_ranges.TestSnapBounds::test_empty_range_still_parses_the_versions",
+      "tests.test_ranges.TestSnapBounds::test_unparsable_version_raises",
+      "tests.test_ranges.TestSnapBounds::test_multi_segment_independent",
+      "tests.test_ranges.TestSnapBounds::test_admitted_literal_carriage",
+      "tests.test_ranges.TestSnapBounds::test_rejected_literal_carriage",
+      "tests.test_ranges.TestSnapBounds::test_arbitrary_admission_carriage",
+      "tests.test_ranges.TestSnapBounds::test_pre_region_carriage",
+      "tests.test_ranges.TestSnapBounds::test_configured_policy_carriage",
+      "tests.test_ranges.TestSnapBounds::test_prerelease_policy_does_not_choose_endpoints",
+      "tests.test_ranges.TestSnapBounds::test_preserves_prerelease_opt_in_for_later_union",
+      "tests.test_ranges.TestSnapBounds::test_result_is_subset",
+      "tests.test_ranges.TestSnapBounds::test_agrees_on_given_versions",
+      "tests.test_ranges.TestSnapBounds::test_gap_round_trips_to_singleton"
+    ]
+  },
+  "pypa/packaging#1474": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_ranges.TestFromBounds::test_closed_default",
+      "tests.test_ranges.TestFromBounds::test_half_open_upper",
+      "tests.test_ranges.TestFromBounds::test_half_open_lower",
+      "tests.test_ranges.TestFromBounds::test_open_both",
+      "tests.test_ranges.TestFromBounds::test_unbounded_lower",
+      "tests.test_ranges.TestFromBounds::test_unbounded_upper",
+      "tests.test_ranges.TestFromBounds::test_unbounded_both_equals_full_no_arbitrary",
+      "tests.test_ranges.TestFromBounds::test_unbounded_end_ignores_inclusion_flag",
+      "tests.test_ranges.TestFromBounds::test_inverted_is_empty",
+      "tests.test_ranges.TestFromBounds::test_equal_bounds_closed_is_singleton",
+      "tests.test_ranges.TestFromBounds::test_equal_bounds_exclusive_upper_is_empty",
+      "tests.test_ranges.TestFromBounds::test_equal_bounds_exclusive_lower_is_empty",
+      "tests.test_ranges.TestFromBounds::test_accepts_version_objects",
+      "tests.test_ranges.TestFromBounds::test_invalid_lower",
+      "tests.test_ranges.TestFromBounds::test_invalid_upper",
+      "tests.test_ranges.TestFromBounds::test_bounds_only_admits_post_of_lower",
+      "tests.test_ranges.TestFromBounds::test_local_endpoints_use_version_order",
+      "tests.test_ranges.TestFromBounds::test_bounds_only_admits_local",
+      "tests.test_ranges.TestFromBounds::test_bounds_only_admits_rc_below_upper",
+      "tests.test_ranges.TestFromBounds::test_floor_empty_canonical",
+      "tests.test_ranges.TestFromBounds::test_floor_empty_epoch_variant",
+      "tests.test_ranges.TestFromBounds::test_higher_epoch_floor_not_collapsed",
+      "tests.test_ranges.TestFromBounds::test_inclusive_lower_at_floor_folds_to_full"
+    ]
+  },
+  "pypa/packaging#1472": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_ranges.TestRangeRelation",
+      "tests.test_ranges.TestRelation"
+    ]
+  },
+  "pypa/packaging#1468": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_markers.TestPrepareEnvironment",
+      "tests.test_markers.TestEvaluatePrepared"
+    ]
+  },
+  "pypa/packaging#1449": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_markers.TestMarker",
+      "tests.test_requirements.TestRequirementParsing"
+    ]
+  },
+  "pypa/packaging#1399": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_markers.TestMarker::test_parses_invalid_quoted_string_with_backslash",
+      "tests.test_metadata.TestMetadataWriting::test_write_metadata_rejects_marker_value_with_backslash"
+    ]
+  },
+  "pypa/packaging#1333": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_pylock_select::test_prefer_sdist_predicate"
+    ]
+  },
+  "pypa/packaging#1318": {
+    "enough": false,
+    "in_scope": [
+      "tests.test_version.TestVersion::test_non_string_versions_raise_invalid_version"
+    ]
+  },
+  "pypa/packaging#1315": {
+    "enough": true,
+    "in_scope": [
+      "tests.test_markers::test_str_preserves_nested_group_precedence"
+    ]
+  },
+  "pytest-dev/pluggy#807": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_pluginmanager::test_load_setuptools_ignores_declined_plugins"
+    ]
+  },
+  "pytest-dev/pluggy#792": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_tracer::test_tracing_impostor_value_is_traced_as_itself",
+      "testing.test_tracer::test_tracing_dict_result_is_not_read_as_arguments"
+    ]
+  },
+  "pytest-dev/pluggy#763": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_pluginmanager::test_unregister_drops_plugin_distribution"
+    ]
+  },
+  "pytest-dev/pluggy#762": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_pluginmanager::test_register"
+    ]
+  },
+  "pytest-dev/pluggy#749": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_pluginmanager::test_register_ignores_none"
+    ]
+  },
+  "pytest-dev/pluggy#733": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_pluginmanager::test_register_validation_failure_leaves_no_state"
+    ]
+  },
+  "pytest-dev/pytest#15436": {
+    "enough": true,
+    "in_scope": [
+      "testing.python.fixtures::test_indirect_scope_override_finalized_by_parametrized_dependency"
+    ]
+  },
+  "pytest-dev/pytest#15435": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_tmpdir.TestNumberedDir",
+      "testing.test_pathlib"
+    ]
+  },
+  "pytest-dev/pytest#15432": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_monkeypatch::test_setenv_prepend_empty_existing_warns",
+      "testing.test_monkeypatch::test_setenv_prepend_empty_existing_explicit"
+    ]
+  },
+  "pytest-dev/pytest#15412": {
+    "enough": true,
+    "in_scope": [
+      "testing.python.approx.TestApprox::test_nonnumeric_okay_if_equal",
+      "testing.python.approx.TestApprox::test_mixed_nonnumeric_with_explicit_rel"
+    ]
+  },
+  "pytest-dev/pytest#15410": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_terminal.TestCodeHighlight::test_code_highlight_custom_theme"
+    ]
+  },
+  "pytest-dev/pytest#15370": {
+    "enough": true,
+    "in_scope": [
+      "testing.python.metafunc.TestMetafunc::test_parametrize_ids_shared_mark_resolved_once"
+    ]
+  },
+  "pytest-dev/pytest#15366": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_skipping::test_skip_reason_looks_like_condition_warns",
+      "testing.test_skipping::test_skip_reason_looks_like_condition_kwarg"
+    ]
+  },
+  "pytest-dev/pytest#15337": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_nodeid.TestNodeId::test_str_missing_str_cache"
+    ]
+  },
+  "pytest-dev/pytest#15290": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_config.TestNativeTomlOptionTypes::test_get_verbosity_numeric_string_deprecated"
+    ]
+  },
+  "pytest-dev/pytest#15284": {
+    "enough": false,
+    "in_scope": [
+      "testing.python.approx.TestApprox::test_custom_array_unimplemented_flat"
+    ]
+  },
+  "pytest-dev/pytest#15254": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_tmpdir.TestTmpPathHandler::test_mktemp_does_not_list_basetemp",
+      "testing.test_tmpdir.TestTmpPathHandler::test_counted_dir_skips_unexpected_entries",
+      "testing.test_tmpdir.TestTmpPathHandler::test_counted_dir_jumps_past_long_run",
+      "testing.test_tmpdir.TestTmpPathHandler::test_counted_dir_overlapping_prefixes"
+    ]
+  },
+  "pytest-dev/pytest#15237": {
+    "enough": true,
+    "in_scope": [
+      "testing.logging.test_fixture::test_concurrent_logger_registration_during_capture"
+    ]
+  },
+  "pytest-dev/pytest#15201": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_subtests::test_timing_unaffected_by_mocked_time"
+    ]
+  },
+  "pytest-dev/pytest#15132": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_faulthandler::test_timeout_toml"
+    ]
+  },
+  "pytest-dev/pytest#15052": {
+    "enough": true,
+    "in_scope": [
+      "testing.python.show_fixtures_per_test::test_fixtures_in_module",
+      "testing.python.show_fixtures_per_test::test_fixtures_in_conftest",
+      "testing.python.show_fixtures_per_test::test_should_show_fixtures_used_by_test",
+      "testing.python.show_fixtures_per_test::test_verbose_include_private_fixtures_and_loc",
+      "testing.python.show_fixtures_per_test::test_multiline_docstring_in_module",
+      "testing.python.show_fixtures_per_test::test_verbose_include_multiline_docstring",
+      "testing.python.show_fixtures_per_test::test_should_show_parametrized_fixtures_used_by_test"
+    ]
+  },
+  "pytest-dev/pytest#15043": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_cacheprovider.TestNewAPI::test_cache_writefail_warns"
+    ]
+  },
+  "pytest-dev/pytest#15005": {
+    "enough": true,
+    "in_scope": [
+      "testing.python.approx.TestApprox::test_decimal_outside_float_range"
+    ]
+  },
+  "pytest-dev/pytest#14953": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_warnings.TestMaxWarnings::test_max_warnings_toml_option"
+    ]
+  },
+  "pytest-dev/pytest#14942": {
+    "enough": true,
+    "in_scope": []
+  },
+  "pytest-dev/pytest#14912": {
+    "enough": true,
+    "in_scope": [
+      "testing.deprecated_test::test_deprecation_warning_instance_not_shared_across_raises"
+    ]
+  },
+  "pytest-dev/pytest#14909": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_monkeypatch::test_failed_delattr",
+      "testing.test_monkeypatch::test_failed_setitem",
+      "testing.test_monkeypatch::test_failed_delitem"
+    ]
+  },
+  "pytest-dev/pytest#14864": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_pathlib::test_samefile_nofollow_zero_file_id"
+    ]
+  },
+  "pytest-dev/pytest#14828": {
+    "enough": true,
+    "in_scope": [
+      "testing.code.test_excinfo.TestExceptionInfoFormatter::test_exc_chain_repr_exception_group_with_cause",
+      "testing.code.test_excinfo.TestExceptionInfoFormatter::test_exc_chain_repr_nested_exception_group_with_cause"
+    ]
+  },
+  "pytest-dev/pytest#14808": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_config.TestConfigAPI::test_addini_string_non_str_deprecated"
+    ]
+  },
+  "pytest-dev/pytest#14724": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_terminal.TestTerminalFunctional::test_no_summary_still_runs_terminal_summary_hook"
+    ]
+  },
+  "pytest-dev/pytest#14683": {
+    "enough": false,
+    "in_scope": [
+      "testing.test_doctest.TestDoctestNamespaceFixture::test_namespace_fixture_from_rootdir_when_modules_outside_rootdir"
+    ]
+  },
+  "pytest-dev/pytest#14675": {
+    "enough": true,
+    "in_scope": [
+      "testing.test_assertion.TestTruncateExplanation::test_truncation_limits_accept_int_and_string"
+    ]
+  }
+}

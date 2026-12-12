@@ -23,7 +23,7 @@ protected = [
     "tests/__init__.py",
 ]
 tests = [
-    "tests/test_*.py",
+    "tests/**/test_*.py",  # the property tests in tests/property/ too
 ]
 repro_checks = [
     "types",
@@ -36,7 +36,7 @@ suffix = ".py"
 cmd = ".venv/bin/python -m pytest"
 report = { format = "junit", cmd = ".venv/bin/python -m pytest --continue-on-collection-errors --junitxml=$COFABRIQ_REPORT" }
 dir = "tests"
-about = "pytest unit tests of the packaging library (versions, specifiers, markers, requirements, tags, metadata, ...); files named tests/test_*.py"
+about = "pytest unit tests of the packaging library (versions, specifiers, markers, requirements, tags, metadata, ...); files named tests/test_*.py, hypothesis property tests in tests/property/"
 canary_name = "test_canary.py"
 canary_fail = """
 def test_canary() -> None:

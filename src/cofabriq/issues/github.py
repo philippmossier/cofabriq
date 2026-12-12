@@ -60,11 +60,14 @@ class History:
 @dataclass(frozen=True)
 class Closing:
     """A merged pull request that closed an issue. `files`: None when it
-    changes more than MAX_FILES (not listed whole)."""
+    changes more than MAX_FILES (not listed whole); `issues`: how many
+    issues it closes, this one included."""
 
     number: int
     merge: str
     files: list[str] | None
+    merged_at: datetime
+    issues: int
 
 
 @dataclass(frozen=True)
@@ -438,7 +441,15 @@ def _fixed(node: Json, created: datetime) -> Fixed | None:
         listed = pr["files"]
         whole = listed["totalCount"] <= MAX_FILES
         files = [f["path"] for f in listed["nodes"]] if whole else None
-        closing.append(Closing(pr["number"], pr["mergeCommit"]["oid"], files))
+        closing.append(
+            Closing(
+                pr["number"],
+                pr["mergeCommit"]["oid"],
+                files,
+                datetime.fromisoformat(pr["mergedAt"]),
+                pr["closingIssuesReferences"]["totalCount"],
+            )
+        )
     if not closing:
         return None
     kinds = [n["name"].lower() for n in node["labels"]["nodes"]]

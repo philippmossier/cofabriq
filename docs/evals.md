@@ -4,6 +4,58 @@ Every retrieval or agent change gets a number. The 0.2 loop is measured on
 bugs planted in a demo app (truth by construction), triage on real issue
 histories (frozen snapshots).
 
+## 0.11: the real set, a fairer judge and a solvable subset
+
+Reading the 57 never-fixed cases of 0.10 found three judge artifacts, now
+fixed: a PR closing two issues judged each by both (werkzeug#3323/#3324,
+pytest#14705/#14716: out of the set), the files a fix's tests read never
+placed (pydantic-settings#916's `conftest.py`: the judge places them now),
+and packaging's property tests counted as code. The set is rebuilt as it
+stood on 2026-12-03 (`eval real-set --until`), and every stored run is
+judged again (`eval real-rejudge`, free): 97 proven cases, no new paid run.
+
+Then the solvable screen (`eval real-screen`, $0.04 for the set): one LLM
+call per case reads the issue as first filed, the merged fix and its tests,
+and says whether the issue is enough to reach a fix those tests accept
+(with a quote checked against the issue) and which flipped tests check what
+the issue describes. A solvable case is judged on those flips only (the
+others count neither way; any other test red, or a test file not loaded,
+still fails it). Frozen in `evals/real-screen.json`.
+
+| k=2, the 0.10 runs judged again | solvable | all |
+| --- | --- | --- |
+| cases | 72 | 97 |
+| resolved | 81/144 [0.48, 0.64] | 83/194 [0.36, 0.50] |
+| resolved in both runs / in at least one | 37 / 44 | 38 / 45 |
+| at least once, by size: one code file / two or three / more | 30/48 / 12/17 / 2/7 | 33/63 / 11/26 / 1/8 |
+| red only on a name the merged fix added, not counted | | 8/194 |
+| refine names a file the fix changed, first / in its top 3 | | 183/194 / 191/194 |
+| cost per run, refine and the loop | | $0.47 |
+
+The README counts bugs, each judged on all its flips, so the two groups add
+up: 41 of the 72 solvable cases resolved in at least one run, 4 of the 25
+others, 45 of 97 (before the judge fixes: 44 of 101).
+
+Judged on in-scope flips only, 3 cases resolve that don't on all of them
+(pytest#15410, #15201, #15005: the PR's other tests check something the
+issue never asks for). One stays red: pydantic-settings#1021, where a test
+file holding no in-scope flip doesn't load, on a name only the merged fix
+added. Excusing that file would also hide a regression in its older tests,
+so it stays a miss.
+
+What it doesn't say:
+
+- **An oracle's reading.** The screen reads the fix; it scores the eval and
+  never reaches the loop. It is lenient: it keeps 10 of the 24 cases the
+  0.10 reading called out of reach, so the solvable rate is a floor. It is
+  wrong on 4 of the 45 cases the agent fixed (more-itertools#1358,
+  packaging#1333, pydantic-settings#1064, pytest#14909: screened out,
+  fixed anyway).
+- **Noise.** One screen pass varies by about 4 cases (76, then 72 with the
+  same prompt); the frozen file keeps the headline fixed. A stricter
+  prompt screened out 14 of the 45 fixed cases and was dropped: tuning the
+  screen toward the agent's results would make the subset circular.
+
 ## 0.10: real issues, judged by their own fix's tests
 
 Every number above comes from bugs cofabriq planted itself. This set is work

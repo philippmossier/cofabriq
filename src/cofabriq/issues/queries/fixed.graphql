@@ -35,8 +35,12 @@ query ($owner: String!, $name: String!, $since: DateTime!, $after: String) {
           nodes {
             number
             merged
+            mergedAt
             mergeCommit {
               oid
+            }
+            closingIssuesReferences(first: 1) {
+              totalCount
             }
             files(first: 100) {
               totalCount

@@ -158,12 +158,20 @@ def hidden_tests(
 
 
 def hidden_run(
-    worktree: Path, commit: str, tests: list[str], rules: LoopRules, sandbox: Sandbox
+    worktree: Path,
+    commit: str,
+    tests: list[str],
+    rules: LoopRules,
+    sandbox: Sandbox,
+    support: list[str] | None = None,
 ) -> Reported:
-    """`hidden_tests` with each test's outcome, when the suites report."""
-    originals = {t: _maybe_read(worktree, t) for t in tests}
+    """`hidden_tests` with each test's outcome, when the suites report.
+    `support`: files the tests read (a `conftest.py`), placed from `commit`
+    with them and put back after, never run."""
+    placed = [*tests, *(support or [])]
+    originals = {t: _maybe_read(worktree, t) for t in placed}
     try:
-        for t in tests:
+        for t in placed:
             reference = git(worktree, "show", f"{commit}:{t}")
             remove_in(worktree, t)
             write_in(worktree, t, reference.encode())

@@ -142,56 +142,69 @@ About 2 minutes and $0.35 for this bug.
 
 ## Numbers
 
-**On real bugs (0.10): about 4 in 10.** cofabriq ran on 101 real bugs from
-six Python libraries (pytest, pydantic-settings, werkzeug, packaging,
-more-itertools, pluggy), filed after the model's training cutoff (it can't
-have seen the fix) and fixed upstream since. Each one got the issue text
-exactly as first filed, nobody approved the plan or the test, and the
-maintainers' own tests for their fix decided whether it worked. Each bug
-ran twice.
+**On real bugs (0.11): 41 of 72 where the issue says enough, 45 of 97
+in all.** cofabriq ran on 97 real bugs from six Python libraries (pytest,
+pydantic-settings, werkzeug, packaging, more-itertools, pluggy), filed after
+the model's training cutoff (it can't have seen the fix) and fixed upstream
+since. Each one got the issue text exactly as first filed, nobody approved
+the plan or the test, and the maintainers' own tests for their fix decided
+whether it worked. Each bug ran twice; it counts as fixed when at least one
+try fixed it.
 
-| | |
-| --- | --- |
-| bugs fixed, at least once / in both tries | 44 of 101 / 37 of 101 |
-| fixes that touch one file / two or three / more | 33 of 64 / 10 of 28 / 1 of 9 |
-| the plan named the right file first | 191 of 202 tries |
-| cost per try (API list price) | about $0.47 |
+```text
+97 real bugs. Does the issue alone say enough to fix it?
 
-When it can fix one, it usually does it every time.
+  yes   72 bugs  →  41 fixed (57%)
+  no    25 bugs  →   4 fixed anyway
+        ───────     ─────────
+        97 bugs     45 fixed (46%)
+```
 
-**What the 4 in 10 means.** The judge is strict on purpose: the
-maintainers' tests check their exact fix, not only that the bug is gone.
-Read case by case, the 57 bugs it never fixed split like this:
+| | the issue says enough | all |
+| --- | --- | --- |
+| bugs | 72 | 97 |
+| fixed, at least once / in both tries | 41 / 34 | 45 / 38 |
+| fixed, by files the fix touches: one / two or three / more | | 33 of 63 / 11 of 26 / 1 of 8 |
+| the plan named the right file first | | 183 of 194 tries |
+| cost per try (API list price) | | about $0.47 |
 
-| why it failed | bugs |
-| --- | --- |
-| out of reach from the issue alone: the maintainers decided something the issue doesn't say (often: keep the old behaviour working with a deprecation warning instead of changing it) | 24 |
-| out of reach: their tests expect their exact names or messages | 9 |
-| out of reach: their tests check more than the issue (two PRs fix two issues each) | 8 |
-| a real miss: an edge case missed | 12 |
-| a real miss: gave up, or broke another test | 4 |
+When it can fix one, it usually does it every time. One try alone fixes
+43% of all 97 (83 of 194 tries).
 
-So on the 60 bugs where the issue text was enough, it fixed 44, about 3
-in 4. (Which bugs were "out of reach" is a model's reading of each case,
-spot-checked by hand, not a measurement.) It nearly always changed the
-right file; the misses are about what to change, not where.
+**What "the issue says enough" means.** The judge is strict on purpose:
+the maintainers' tests check their exact fix, not only that the bug is
+gone, and often more than the issue asks for: a deprecation warning instead
+of the change asked for, their own names or messages, a second change in
+the same PR. One model call per bug reads the issue, the merged fix and its
+tests, and says whether the issue alone is enough to reach a fix those
+tests accept (quoting the issue, checked), and which of the tests check
+what the issue describes. The call reads the fix, so it is used for scoring
+only, never shown to cofabriq. It is lenient (it lets in 10 of the 24 bugs
+a closer reading found out of reach) and wrong on the 4 "no" bugs cofabriq
+fixed anyway, so take 57% as a floor, not an exact rate. Judged only on
+the tests that check what the issue asks, 3 more of the 72 count (44, 61%;
+`eval real` prints this one as "solvable"): there cofabriq did what the
+issue asked and the maintainers did more.
+
+It nearly always changed the right file; the misses are about what to
+change, not where. Read case by case, the real misses were mostly an edge
+case missed.
 
 **What this eval is good for, and what not.**
 
 - Good for: an honest floor on work nobody picked for cofabriq (strangers'
   bugs, after the model's cutoff); comparing two versions of cofabriq on
-  the same 101 bugs; seeing where it misses.
-- Not good for: a "how good is it" number on its own (see the 41 above);
-  the value of a person at the gates (nobody approves anything here; from
-  the cases, a person at the plan gate would have caught a few, not most);
-  other languages; large changes (9 of the 101 touch more than three
-  files).
+  the same 97 bugs; seeing where it misses.
+- Not good for: a "how good is it" number on its own (which bugs count as
+  reachable is itself a model's judgement); the value of a person at the
+  gates (nobody approves anything here; from the cases, a person at the
+  plan gate would have caught a few, not most); other languages; large
+  changes (8 of the 97 touch more than three files).
 
-**What would raise it:** fixing our own judge (4 bugs judged by another
-issue's tests, one missing a test helper; re-scoring is free), keeping old
-behaviour working with a deprecation warning the way libraries do (7
-misses), and thinking through neighbouring edge cases before the first
-test (12). Details: [docs/evals.md](docs/evals.md).
+**What would raise it:** keeping old behaviour working with a deprecation
+warning the way libraries do (7 misses), and thinking through neighbouring
+edge cases before the first test (12). Details:
+[docs/evals.md](docs/evals.md).
 
 **On the demo app: nearly everything, because it is easy.** Small bugs in a
 small app, planted by us: 10 logic bugs, 12 UI bugs, 9 features removed on
@@ -359,6 +372,8 @@ out and the notes say so), git, and a non-root user.
 - How each part works: [docs/how-it-works.md](docs/how-it-works.md); a map
   of the repository, the parts and the user journeys:
   [docs/architecture.md](docs/architecture.md).
+- Every word the docs and PRs use (flip, proof, screen, floor, ...), one
+  line each: [docs/glossary.md](docs/glossary.md).
 
 ## Headless: the CLI
 
